@@ -1,4 +1,66 @@
-# app-base
+# Crypto Hub
+
+One dashboard for your **Binance, OKX and Bybit** accounts: current holdings and their USD value, average buy
+price and profit/loss per coin, statistics and charts, plus the deposit / withdrawal / buy / sell history behind them. Transfers between your own
+exchanges are matched and shown as moves, so deposit and withdrawal totals mean money in and out.
+**Read-only** API keys. Multi-user: each account has its own keys and its own portfolio.
+
+```
+make up        # → http://localhost:5173 : create an account, then paste your read-only keys in Settings
+make check     # lint + tests
+```
+
+Already have keys in `infrastructure/.env`? Sign up in the UI, then `make import-keys USER_NAME=<your username>`
+checks them (working + read-only) and copies them, encrypted, into your account. The running app never loads that
+file: delete the values from it afterwards.
+
+- Backend: Python, FastAPI, ccxt, SQLAlchemy + PostgreSQL 17, see `backend/CLAUDE.md`. Frontend: React, Vite, see `frontend/CLAUDE.md`.
+- **Data is kept in PostgreSQL** (the `db` service, `db-data` volume, not exposed outside Docker; `make psql` opens a
+  shell). `make down` keeps it, `make clean` deletes it. Back up `backend-data` with it: it holds the key encryption secret.
+  The first sync of an exchange loads `HISTORY_DAYS` (default 1825 = 5 years, ~1 min); later syncs only fetch what is
+  new (~20 s). The `worker` container syncs every user every `SYNC_INTERVAL_MINUTES` (default 5), and **Sync now**
+  syncs at once; a Postgres lock keeps one sync per user at a time. History stays even after an exchange stops
+  serving it (OKX trades older than 90 days).
+- Only **read-only** keys are accepted: the exchange is asked for the key's permissions when it is saved and on every
+  sync, and a key is refused unless the exchange positively says it is read-only. Settings has an ⓘ guide per exchange.
+- API keys are stored encrypted (Fernet). The encryption key is `APP_SECRET`, or generated once into the data volume.
+  Passwords: scrypt (N=2^17). Sign-ins last `TOKEN_TTL_DAYS` (30). Failed sign-ins are limited (5 per username, 20 per
+  address per 15 min), sign-ups 5 per address per hour. Settings → Delete account removes everything stored.
+- UI: Overview (value, P&L, value over time, allocation, top gainers/losers, split by exchange), Holdings (sortable,
+  searchable; click a coin for its trades chart and history), Activity (filters, date range, search, paging),
+  Statistics (monthly buys/sells and transfers), Settings (API keys).
+- Dev ports are bound to `localhost` only.
+- Balances include Earn (Binance Simple Earn, OKX Simple/On-chain Earn, Bybit Flexible/On-chain; Bybit's key needs the Earn read permission).
+- Renamed coins are merged under the new ticker (`COIN_ALIASES` in `backend/app/exchanges.py`, e.g. TON → GRAM).
+- Limits: spot trades only (no futures or convert). Exchanges cap how far back their APIs go:
+  Bybit trades 2 years, OKX trades 90 days. Coins bought earlier (or received via Convert, card purchase or Earn rewards) show no average buy price.
+  Binance trades are found per pair, for coins you hold or have moved, against USDT/USDC/FDUSD/BTC/ETH/BNB/EUR.
+- P&L uses the average-cost method in USD; trades quoted in BTC/ETH/EUR are converted at today's price.
+
+## Production
+
+`infrastructure/docker-compose.prod.yml`: nginx (`web`, the built UI + `/api` proxy, security headers incl. CSP),
+`backend` (2 uvicorn workers), `worker` (background sync), `db`. Containers run as non-root with read-only filesystems
+and dropped capabilities; API docs are off; only `web` publishes a port.
+
+```
+cp infrastructure/.env.prod.example infrastructure/.env.prod   # git-ignored
+make secret            # run twice: POSTGRES_PASSWORD and APP_SECRET in .env.prod
+make prod-up           # → http://127.0.0.1:8080
+make prod-user USER_NAME=<you>   # sign-up is closed by default (ALLOW_REGISTRATION=false)
+make prod-ps · make prod-logs S=worker · make prod-down
+```
+
+- **TLS:** `web` speaks plain HTTP on `WEB_BIND` (127.0.0.1:8080). Put a TLS proxy in front, e.g. Caddy:
+  `your.domain { reverse_proxy 127.0.0.1:8080 }`, then uncomment HSTS in `infrastructure/nginx.conf`. Behind a proxy,
+  also set nginx `real_ip` so rate limits see the client address.
+- **Back up** the `db-data` volume (`pg_dump` via `make prod-psql`) and, separately, `APP_SECRET`: without it the stored
+  API keys can't be decrypted.
+- Production has its own database (separate from dev). Users add their keys again there.
+
+---
+
+# app-base (template notes)
 
 A **base repo you fork** to start a new full-stack project with the Claude Code setup already baked in. The config lives in `.claude/` + `.mcp.json` and travels with every fork — no plugin, no install step. Fork it, run `/init-project`, and you immediately have `/feature`, `/fix`, a containerized dev environment, and the Jira + Playwright MCP servers.
 

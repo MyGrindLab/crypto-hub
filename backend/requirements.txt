@@ -1,0 +1,7 @@
+# Exact pins: this code handles exchange API keys, so upgrades are deliberate (bump, `make check`).
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+ccxt==4.5.64
+sqlalchemy==2.1.9
+cryptography==46.0.7
+psycopg[binary]==3.3.9

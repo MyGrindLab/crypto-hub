@@ -1,0 +1,90 @@
+# Development stack (`make up`). Production: docker-compose.prod.yml (`make prod-up`).
+name: crypto-hub
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql+psycopg://crypto_hub:crypto_hub@db:5432/crypto_hub  # dev only, not exposed
+  DATA_DIR: /data             # holds secret.key, the key that encrypts stored API keys
+  SYNC_INTERVAL_MINUTES: ${SYNC_INTERVAL_MINUTES:-5}
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:              # internal only: no published port, reachable just by the backend
+      POSTGRES_USER: crypto_hub
+      POSTGRES_PASSWORD: crypto_hub
+      POSTGRES_DB: crypto_hub
+    volumes:
+      - db-data:/var/lib/postgresql/data   # survives `make down`; only `make clean` deletes it
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crypto_hub -d crypto_hub"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: ../infrastructure/backend.Dockerfile
+      target: dev
+    environment: *backend-env
+    volumes:
+      - ../backend:/app
+      - backend-data:/data    # keep with db-data: without secret.key stored keys can't be read
+    ports:
+      - "127.0.0.1:8000:8000" # localhost only: this API exposes your account history
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:                     # background sync of every user, every SYNC_INTERVAL_MINUTES
+    build:
+      context: ../backend
+      dockerfile: ../infrastructure/backend.Dockerfile
+      target: dev
+    command: ["python", "-m", "app.worker"]
+    environment: *backend-env
+    volumes:
+      - ../backend:/app
+      - backend-data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # One-off commands that need infrastructure/.env (exchange keys): `make import-keys`.
+  # Not part of `make up`, so the long-running containers never hold the plaintext keys.
+  cli:
+    profiles: [tools]
+    build:
+      context: ../backend
+      dockerfile: ../infrastructure/backend.Dockerfile
+      target: dev
+    env_file:
+      - path: .env
+        required: false
+        format: raw           # take values literally: secrets often contain `$`
+    environment: *backend-env
+    volumes:
+      - ../backend:/app
+      - backend-data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: ../infrastructure/frontend.Dockerfile
+      target: dev
+    environment:
+      API_URL: http://backend:8000
+    volumes:
+      - ../frontend:/app
+      - /app/node_modules
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      - backend
+
+volumes:
+  db-data:
+  backend-data:
