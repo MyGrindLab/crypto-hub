@@ -86,10 +86,9 @@ def test_key_saved_during_a_sync_gets_its_own_sync(monkeypatch):
     assert not sync.is_syncing(1)
 
 
-def test_transfers_without_any_id_dont_overwrite_each_other():
+def test_transfers_without_any_id_are_skipped_not_collapsed():
     from app.exchanges import normalize_transfer
 
-    a = {"currency": "USDT", "amount": 10, "timestamp": 1000}
-    b = {"currency": "USDT", "amount": 20, "timestamp": 2000}
-    ids = {normalize_transfer("okx", "deposit", t)["id"] for t in (a, b)}
-    assert len(ids) == 2 and not any(i.endswith("None") for i in ids)
+    assert normalize_transfer("okx", "deposit", {"currency": "USDT", "amount": 10}) is None
+    later = normalize_transfer("okx", "deposit", {"id": "d9", "currency": "USDT", "amount": 10})
+    assert later["id"] == "okx:deposit:d9"  # stored once it has an id, no duplicate left behind

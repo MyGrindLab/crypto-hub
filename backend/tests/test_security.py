@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app import cli, db, exchanges, main, security, sync, worker
-from app.db import ApiKey, AuthToken, Snapshot, Transaction, User
+from app.db import ApiKey, AuthToken, Balance, Snapshot, SyncState, Transaction, User
 from tests.test_dashboard import BUY, NOW, FakeExchange, new_user
 
 PASSWORD = "correct horse"
@@ -282,21 +282,28 @@ def test_a_bad_app_secret_stops_production_startup(monkeypatch):
     security.check_secret()
 
 
-def test_removing_a_key_waits_for_a_running_sync(api):
+def test_a_key_removed_mid_sync_stays_removed(monkeypatch):
+    uid = new_user()
+    with db.SessionLocal() as s, s.begin():
+        s.add(ApiKey(user_id=uid, exchange="okx", api_key="x", secret="x", key_hint="x"))
+
+    class RemovedWhileFetching(FakeExchange):
+        def fetch_balance(self, *a, **kw):
+            with db.SessionLocal() as s, s.begin():  # what DELETE /api/keys/okx does
+                for model in (ApiKey, Balance, SyncState):
+                    s.execute(model.__table__.delete().where(model.user_id == uid))
+            return super().fetch_balance(*a, **kw)
+
+    monkeypatch.setattr(sync, "clients_for", lambda s, u: {"okx": RemovedWhileFetching()})
+    sync.sync_user(uid, now=NOW)
+    with db.SessionLocal() as s:
+        for model in (ApiKey, Balance, SyncState):
+            assert s.scalar(select(func.count()).select_from(model)) == 0
+
+
+def test_removing_a_key_doesnt_wait_for_a_running_sync(api):
     headers = signup(api)
     with db.SessionLocal() as s:
         uid = s.scalar(select(User.id))
-    with db.SessionLocal() as s, s.begin():
-        s.add(ApiKey(user_id=uid, exchange="okx", api_key="x", secret="x", key_hint="x"))
-    done = threading.Event()
-
-    def remove():
-        api.delete("/api/keys/okx", headers=headers)
-        done.set()
-
-    with sync.user_lock(uid, wait=True):  # a sync is running
-        threading.Thread(target=remove).start()
-        assert not done.wait(0.5)  # the delete waits instead of racing the sync's writes
-    assert done.wait(5)
-    with db.SessionLocal() as s:
-        assert s.scalar(select(func.count()).select_from(ApiKey)) == 0
+    with sync.user_lock(uid, wait=True):  # a long first sync is running
+        assert api.delete("/api/keys/okx", headers=headers).status_code == 200

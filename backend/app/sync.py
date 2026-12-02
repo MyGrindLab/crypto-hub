@@ -91,6 +91,7 @@ def sync_user(
 def _sync_user(user_id: int, clients: dict | None, now: int | None) -> None:
     """Fetch every exchange of one user in parallel, then store the results in one transaction."""
     now = now or db.now_ms()
+    from_keys = clients is None  # real run: one client per stored key (tests pass fakes)
     with db.SessionLocal() as s:
         clients = clients_for(s, user_id) if clients is None else clients
         states = {
@@ -141,6 +142,17 @@ def _sync_user(user_id: int, clients: dict | None, now: int | None) -> None:
                 results[name] = exc
 
     with db.SessionLocal() as s, s.begin():
+        if from_keys:
+            # A key removed while we fetched must not get its balances written back. FOR SHARE
+            # makes a concurrent delete_key wait until this transaction commits, then remove them.
+            live = set(
+                s.scalars(
+                    select(ApiKey.exchange)
+                    .where(ApiKey.user_id == user_id)
+                    .with_for_update(read=True)
+                )
+            )
+            results = {n: r for n, r in results.items() if n in live}
         seen_prices: set[str] = set()
         for name in exchanges.EXCHANGES:  # fixed order: the first exchange quoting a coin wins
             if name not in results:
@@ -153,6 +165,13 @@ def _sync_user(user_id: int, clients: dict | None, now: int | None) -> None:
                 s.merge(st)
                 continue  # keep the data from the last good sync
 
+            # Rows stored before id-less transfers were skipped all collapsed onto one "None" id.
+            s.execute(
+                delete(Transaction).where(
+                    Transaction.user_id == user_id,
+                    Transaction.id.in_([f"{name}:deposit:None", f"{name}:withdrawal:None"]),
+                )
+            )
             for tx in result["transactions"]:
                 s.merge(Transaction(user_id=user_id, **tx))
             s.execute(delete(Balance).where(Balance.user_id == user_id, Balance.exchange == name))

@@ -128,15 +128,14 @@ def _fee(item: dict) -> tuple[float | None, str | None]:
     return fee.get("cost"), fee.get("currency")
 
 
-def normalize_transfer(exchange: str, kind: str, t: dict) -> dict:
+def normalize_transfer(exchange: str, kind: str, t: dict) -> dict | None:
+    """None for a transfer with neither id nor txid (some pending/internal ones): there is no
+    stable key to store it under. It is picked up once the exchange assigns one."""
+    ref = t.get("id") or t.get("txid")
+    if not ref:
+        log.warning("%s %s without id or txid skipped", exchange, kind)
+        return None
     fee, fee_coin = _fee(t)
-    # Some pending/internal transfers have neither id nor txid: key them on stable fields so
-    # they don't all collapse onto one "...:None" row.
-    ref = (
-        t.get("id")
-        or t.get("txid")
-        or f"{t.get('currency')}:{t.get('timestamp')}:{t.get('amount')}"
-    )
     return {
         "id": f"{exchange}:{kind}:{ref}",
         "exchange": exchange,
@@ -371,8 +370,8 @@ def collect(
             "trades", [], fetch_history, name, "trades", ex.fetch_my_trades, since, now
         )
 
-    txs = [normalize_transfer(name, "deposit", t) for t in deposits]
-    txs += [normalize_transfer(name, "withdrawal", t) for t in withdrawals]
+    txs = [n for t in deposits if (n := normalize_transfer(name, "deposit", t))]
+    txs += [n for t in withdrawals if (n := normalize_transfer(name, "withdrawal", t))]
     txs += [n for t in trades if (n := normalize_trade(name, t))]
     merged: dict[str, float] = {}
     for coin, amount in balances.items():  # fold any old-ticker balance into the new ticker

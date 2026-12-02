@@ -270,8 +270,9 @@ def save_key(name: str, body: KeyIn, user: CurrentUser) -> dict:
 def delete_key(name: str, user: CurrentUser) -> dict:
     """Removes the key and current balances; the stored history is kept."""
     name = _exchange(name)
-    # After any running sync: otherwise it writes this exchange's balances back when it ends.
-    with sync.user_lock(user.id, wait=True), db.SessionLocal() as s, s.begin():
+    # No waiting for a running sync: it re-checks the key under a row lock before writing
+    # (sync._sync_user), so at most this waits for that one short write transaction.
+    with db.SessionLocal() as s, s.begin():
         for model in (ApiKey, Balance, SyncState):
             s.execute(delete(model).where(model.user_id == user.id, model.exchange == name))
     return {"ok": True}
