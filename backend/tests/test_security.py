@@ -263,3 +263,40 @@ def test_worker_runs_rounds_until_stopped(monkeypatch):
     monkeypatch.setenv("SYNC_CONCURRENCY", "3")
     worker.run(stop)
     assert rounds == [3]
+
+
+# --- review follow-ups ---------------------------------------------------------
+
+
+def test_a_bad_app_secret_stops_production_startup(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("APP_SECRET", '"not-a-key"\n')
+    with pytest.raises(RuntimeError, match="not a valid key"):
+        security.check_secret()
+    monkeypatch.delenv("APP_SECRET")
+    with pytest.raises(RuntimeError, match="must be set"):
+        security.check_secret()
+    from cryptography.fernet import Fernet
+
+    monkeypatch.setenv("APP_SECRET", Fernet.generate_key().decode())
+    security.check_secret()
+
+
+def test_removing_a_key_waits_for_a_running_sync(api):
+    headers = signup(api)
+    with db.SessionLocal() as s:
+        uid = s.scalar(select(User.id))
+    with db.SessionLocal() as s, s.begin():
+        s.add(ApiKey(user_id=uid, exchange="okx", api_key="x", secret="x", key_hint="x"))
+    done = threading.Event()
+
+    def remove():
+        api.delete("/api/keys/okx", headers=headers)
+        done.set()
+
+    with sync.user_lock(uid, wait=True):  # a sync is running
+        threading.Thread(target=remove).start()
+        assert not done.wait(0.5)  # the delete waits instead of racing the sync's writes
+    assert done.wait(5)
+    with db.SessionLocal() as s:
+        assert s.scalar(select(func.count()).select_from(ApiKey)) == 0

@@ -84,3 +84,12 @@ def test_key_saved_during_a_sync_gets_its_own_sync(monkeypatch):
         threading.Event().wait(0.05)
     assert calls == [1, 1]
     assert not sync.is_syncing(1)
+
+
+def test_transfers_without_any_id_dont_overwrite_each_other():
+    from app.exchanges import normalize_transfer
+
+    a = {"currency": "USDT", "amount": 10, "timestamp": 1000}
+    b = {"currency": "USDT", "amount": 20, "timestamp": 2000}
+    ids = {normalize_transfer("okx", "deposit", t)["id"] for t in (a, b)}
+    assert len(ids) == 2 and not any(i.endswith("None") for i in ids)

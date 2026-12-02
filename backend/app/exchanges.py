@@ -130,8 +130,15 @@ def _fee(item: dict) -> tuple[float | None, str | None]:
 
 def normalize_transfer(exchange: str, kind: str, t: dict) -> dict:
     fee, fee_coin = _fee(t)
+    # Some pending/internal transfers have neither id nor txid: key them on stable fields so
+    # they don't all collapse onto one "...:None" row.
+    ref = (
+        t.get("id")
+        or t.get("txid")
+        or f"{t.get('currency')}:{t.get('timestamp')}:{t.get('amount')}"
+    )
     return {
-        "id": f"{exchange}:{kind}:{t.get('id') or t.get('txid')}",
+        "id": f"{exchange}:{kind}:{ref}",
         "exchange": exchange,
         "type": kind,  # deposit | withdrawal
         "coin": canonical(t.get("currency")),

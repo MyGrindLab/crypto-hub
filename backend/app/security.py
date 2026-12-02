@@ -67,6 +67,21 @@ def token_ttl_ms() -> int:
 _fernet: Fernet | None = None
 
 
+def check_secret() -> None:
+    """In production: stop startup unless APP_SECRET is set and is a valid Fernet key."""
+    if os.getenv("APP_ENV", "development") != "production":
+        return
+    key = os.getenv("APP_SECRET")
+    if not key:
+        raise RuntimeError("APP_SECRET must be set in production (see infrastructure/.env.prod)")
+    try:
+        Fernet(key)
+    except ValueError as exc:
+        raise RuntimeError(
+            "APP_SECRET is not a valid key: generate one with `make secret`"
+        ) from exc
+
+
 def fernet() -> Fernet:
     """APP_SECRET if set (required in production), else a key generated once into DATA_DIR."""
     global _fernet
