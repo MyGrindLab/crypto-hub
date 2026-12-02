@@ -307,3 +307,33 @@ def test_removing_a_key_doesnt_wait_for_a_running_sync(api):
         uid = s.scalar(select(User.id))
     with sync.user_lock(uid, wait=True):  # a long first sync is running
         assert api.delete("/api/keys/okx", headers=headers).status_code == 200
+
+
+def _transfer_row(uid, tx_id):
+    return Transaction(
+        id=tx_id,
+        user_id=uid,
+        exchange="okx",
+        type="deposit",
+        coin="USDT",
+        amount=1,
+        status="ok",
+        timestamp=NOW - 1000,
+    )
+
+
+def test_a_sync_removes_only_the_legacy_none_rows():
+    uid = new_user()
+    with db.SessionLocal() as s, s.begin():
+        for tx_id in ("okx:deposit:None", "okx:withdrawal:None", "okx:deposit:real"):
+            s.add(_transfer_row(uid, tx_id))
+    failing = FakeExchange(fail=ccxt.NetworkError("down"))
+    sync.sync_user(uid, {"okx": failing}, NOW)  # a failed sync touches nothing
+    with db.SessionLocal() as s:
+        legacy = select(func.count()).where(Transaction.id.like("%:None"))
+        assert s.scalar(legacy) == 2
+    sync.sync_user(uid, {"okx": FakeExchange()}, NOW)
+    with db.SessionLocal() as s:
+        ids = set(s.scalars(select(Transaction.id).where(Transaction.user_id == uid)))
+    assert not {"okx:deposit:None", "okx:withdrawal:None"} & ids
+    assert "okx:deposit:real" in ids  # real history survives
