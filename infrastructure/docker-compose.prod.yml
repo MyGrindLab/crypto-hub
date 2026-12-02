@@ -25,6 +25,7 @@ x-backend: &backend
   image: crypto-hub-backend:prod
   environment:
     APP_ENV: production
+    FORWARDED_ALLOW_IPS: "*"  # backend is unpublished; only `web` (nginx) can connect to it
     DATABASE_URL: postgresql+psycopg://crypto_hub:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infrastructure/.env.prod}@db:5432/crypto_hub
     APP_SECRET: ${APP_SECRET:?set APP_SECRET in infrastructure/.env.prod (make secret)}
     ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-false}

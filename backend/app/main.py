@@ -145,8 +145,10 @@ def register(body: Credentials, request: Request) -> dict:
 
 @app.post("/api/auth/login")
 def login(body: Credentials, request: Request) -> dict:
-    user_key = f"login-user:{body.username.lower()}"
-    ip_key = f"login-ip:{_client_ip(request)}"
+    ip = _client_ip(request)
+    # Per name *and* address: a stranger's failures can't lock the real owner out.
+    user_key = f"login-user:{body.username.lower()}|{ip}"
+    ip_key = f"login-ip:{ip}"
     with db.SessionLocal() as s:
         if (
             _attempts(s, user_key, WINDOW_MS) >= MAX_FAILURES_PER_USER
@@ -182,13 +184,25 @@ def me(user: CurrentUser) -> dict:
 
 
 @app.delete("/api/me")
-def delete_account(body: PasswordIn, user: CurrentUser) -> dict:
+def delete_account(body: PasswordIn, user: CurrentUser, request: Request) -> dict:
     """Deletes the account and everything stored for it (keys, history, sessions)."""
-    with db.SessionLocal() as s, s.begin():
+    ip = _client_ip(request)
+    user_key = f"login-user:{user.username.lower()}|{ip}"
+    ip_key = f"login-ip:{ip}"
+    with db.SessionLocal() as s:  # same limits as login: a stolen token can't brute-force here
+        if (
+            _attempts(s, user_key, WINDOW_MS) >= MAX_FAILURES_PER_USER
+            or _attempts(s, ip_key, WINDOW_MS) >= MAX_FAILURES_PER_IP
+        ):
+            raise HTTPException(429, "Too many wrong passwords: wait 15 minutes and try again")
         row = s.get(User, user.id)
-        if row is None or not security.check_password(body.password, row.password_hash):
-            raise HTTPException(403, "Wrong password")
-        with sync.user_lock(user.id, wait=True):  # not while its sync is writing
+        ok = row is not None and security.check_password(body.password, row.password_hash)
+    if not ok:
+        _record(user_key, ip_key)
+        raise HTTPException(403, "Wrong password")
+    with sync.user_lock(user.id, wait=True), db.SessionLocal() as s, s.begin():
+        row = s.get(User, user.id)  # not while its sync is writing
+        if row is not None:
             s.delete(row)  # foreign keys cascade to every user-owned table
     log.info("account %s deleted", user.id)
     return {"ok": True}

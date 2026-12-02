@@ -69,6 +69,20 @@ def test_failed_logins_are_rate_limited_per_username(api):
     assert login(api, name="bob").status_code == 401  # other names aren't locked
 
 
+def test_a_strangers_failures_dont_lock_the_owner_out(api):
+    signup(api)
+    for _ in range(main.MAX_FAILURES_PER_USER):
+        res = api.post(
+            "/api/auth/login",
+            json={"username": "alice", "password": "wrong password"},
+            headers={"X-Forwarded-For": "203.0.113.9"},
+        )
+        assert res.status_code == 401
+    with db.SessionLocal() as s, s.begin():  # as if from the attacker's own address
+        s.execute(db.AuthAttempt.__table__.update().values(key="login-user:alice|203.0.113.9"))
+    assert login(api).status_code == 200
+
+
 def test_a_successful_login_clears_the_username_failures(api):
     signup(api)
     for _ in range(main.MAX_FAILURES_PER_USER - 1):
@@ -105,6 +119,15 @@ def test_account_deletion_needs_the_password_and_removes_everything(api):
         for model in (User, AuthToken, Transaction, Snapshot):
             assert s.scalar(select(func.count()).select_from(model)) == 0
     assert api.get("/api/me", headers=headers).status_code == 401
+
+
+def test_account_deletion_password_guesses_are_rate_limited(api):
+    headers = signup(api)
+    for _ in range(main.MAX_FAILURES_PER_USER):
+        res = api.request("DELETE", "/api/me", json={"password": "nope"}, headers=headers)
+        assert res.status_code == 403
+    res = api.request("DELETE", "/api/me", json={"password": PASSWORD}, headers=headers)
+    assert res.status_code == 429
 
 
 def test_api_responses_carry_security_headers(api):

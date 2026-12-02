@@ -1,6 +1,5 @@
 # Crypto Hub: read-only Binance/OKX/Bybit activity dashboard
 
-> Base full-stack repo. After forking, run `/init-project` (or fill in the blanks below) and delete this line.
 > Keep this file SMALL — it loads on every message. Only facts true for the **whole** repo; per-package detail goes in that package's own `CLAUDE.md`, workflows in `.claude/skills/`, role knowledge in `.claude/agents/`.
 
 ## Repo layout — fixed
