@@ -84,3 +84,11 @@ def test_key_saved_during_a_sync_gets_its_own_sync(monkeypatch):
         threading.Event().wait(0.05)
     assert calls == [1, 1]
     assert not sync.is_syncing(1)
+
+
+def test_transfers_without_any_id_are_skipped_not_collapsed():
+    from app.exchanges import normalize_transfer
+
+    assert normalize_transfer("okx", "deposit", {"currency": "USDT", "amount": 10}) is None
+    later = normalize_transfer("okx", "deposit", {"id": "d9", "currency": "USDT", "amount": 10})
+    assert later["id"] == "okx:deposit:d9"  # stored once it has an id, no duplicate left behind

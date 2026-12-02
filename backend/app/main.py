@@ -32,8 +32,7 @@ def registration_open() -> bool:
 async def lifespan(_app: FastAPI):
     if db.engine is None:
         db.configure()
-    if PRODUCTION and not os.getenv("APP_SECRET"):
-        raise RuntimeError("APP_SECRET must be set in production (see infrastructure/.env.prod)")
+    security.check_secret()
     yield
 
 
@@ -271,6 +270,8 @@ def save_key(name: str, body: KeyIn, user: CurrentUser) -> dict:
 def delete_key(name: str, user: CurrentUser) -> dict:
     """Removes the key and current balances; the stored history is kept."""
     name = _exchange(name)
+    # No waiting for a running sync: it re-checks the key under a row lock before writing
+    # (sync._sync_user), so at most this waits for that one short write transaction.
     with db.SessionLocal() as s, s.begin():
         for model in (ApiKey, Balance, SyncState):
             s.execute(delete(model).where(model.user_id == user.id, model.exchange == name))

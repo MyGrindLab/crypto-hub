@@ -20,4 +20,5 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 
 ### Fixed
 - A key saved while another exchange was still syncing now gets its own sync instead of waiting for the hourly one
+- A removed exchange no longer reappears if a sync was running; deposits/withdrawals without an id no longer overwrite each other; production refuses to start with a malformed `APP_SECRET`
 <!-- - The bug as the user experienced it, not the patch: `Login no longer crashes on an empty email ([#13](...), PROJ-124)` -->

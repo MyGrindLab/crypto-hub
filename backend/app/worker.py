@@ -53,6 +53,7 @@ def run(stop: threading.Event) -> None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    security.check_secret()
     db.configure()
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
