@@ -1,22 +1,21 @@
-# <PROJECT_NAME>
+# Crypto Hub: read-only Binance/OKX/Bybit activity dashboard
 
-> Base full-stack repo. After forking, run `/init-project` (or fill in the blanks below) and delete this line.
 > Keep this file SMALL — it loads on every message. Only facts true for the **whole** repo; per-package detail goes in that package's own `CLAUDE.md`, workflows in `.claude/skills/`, role knowledge in `.claude/agents/`.
 
 ## Repo layout — fixed
 | path | what lives there | owner agent |
 |------|------------------|-------------|
 | `frontend/` | UI — **required** | `frontend-react` |
-| `backend/` | API + domain logic | `<backend-go \| backend-python>` |
+| `backend/` | API + domain logic | `backend-python` |
 | `infrastructure/` | docker-compose + Dockerfiles; each component runs separately | `devops` |
 | `Makefile` | the one entry point for everything (root) | `devops` |
 | `CHANGELOG.md` | one line per feature/fix, added before the PR | whoever runs the skill |
 
-**Nothing is scaffolded yet.** The directories and the `Makefile` target names are the agreed structure; the contents come later. Files meant to be filled in later ship as **templates** — placeholders and `<...>`, never a plausible-looking guess. When a component is built, its stack and commands go in its own `<component>/CLAUDE.md`, never here.
+Backend (FastAPI + ccxt) and frontend (React + Vite) are scaffolded. Files meant to be filled in later ship as **templates** — placeholders and `<...>`, never a plausible-looking guess. When a component is built, its stack and commands go in its own `<component>/CLAUDE.md`, never here.
 
 ## Conventions — Docker only
 - **Nothing runs on the host.** Every build, test, lint, and migration goes through the root `Makefile`, which shells into containers. No local node/go/python toolchain is used — if a command isn't a make target, ask `devops` to add one.
-- `make help` lists the interface · `make up` runs the stack · `make check` is the pre-PR gate (lint + test). The bodies are `$(TODO)` placeholders until `devops` fills them in.
+- `make help` lists the interface · `make up` runs the stack · `make check` is the pre-PR gate (lint + test).
 - `infrastructure/` and the `Makefile` are `devops`-owned — other agents request changes there, they don't edit them.
 - Every feature/fix adds a `CHANGELOG.md` line and posts an agent trace to the PR — see `.claude/docs/run-report.md`.
 - Never commit directly to `main` — always a PR.
