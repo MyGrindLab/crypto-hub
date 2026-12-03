@@ -89,6 +89,8 @@ jobs:
       - name: Write the tag and push
         env:
           SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}   # read-only: the compare call below
           PART: frontend
         run: |
           set -euo pipefail
@@ -104,6 +106,13 @@ jobs:
             # A missing entry (renamed image, typo) must fail, not pass as "unchanged".
             yq -e "$SEL" "$FILE" >/dev/null || { echo "::error::no images[] entry for $IMAGE in $FILE"; exit 1; }
             OLD=$(yq "($SEL).newTag" "$FILE")
+            # Never go back: re-running an older run must not replace a newer image.
+            # compare OLD...SHA is "behind" when SHA is an ancestor of the deployed commit.
+            # (Unknown OLD, e.g. "initial": the call fails and the deploy goes ahead.)
+            if [ "$OLD" != "$SHA" ] &&
+               [ "$(gh api "repos/$REPO/compare/$OLD...$SHA" --jq .status 2>/dev/null || true)" = behind ]; then
+              echo "::warning::$SHA is older than the deployed $OLD - not deploying"; exit 0
+            fi
             yq -i "($SEL).newTag = strenv(SHA)" "$FILE"
             [ "$(yq "($SEL).newTag" "$FILE")" = "$SHA" ] || { echo "::error::tag not written to $FILE"; exit 1; }
             if git diff --quiet; then
