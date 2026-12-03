@@ -6,7 +6,8 @@ tabs are `#hash` based, charts are hand-written SVG.
 - `src/App.tsx`: auth gate (`Login`), header (sync status, polls `GET /api/sync` while a sync runs), exchange chips + filter,
   tabs: Overview, Holdings (sortable/searchable), Activity (filters, date range, paging), Statistics, Settings.
 - `src/CoinPanel.tsx`: per-coin side panel (P&L tiles, trades-vs-average scatter, per-exchange split, operations).
-- `src/Settings.tsx`: per-user exchange API keys. `src/Login.tsx`: sign in / create account.
+- `src/Settings.tsx`: per-user exchange API keys, change password (`POST /me/password`; signs out other devices),
+  delete account. `src/Login.tsx`: sign in / create account.
 - `src/api.ts`: fetch wrapper, bearer token in `localStorage`; a 401 throws `Unauthorized` and returns to login.
 - `src/charts.tsx`: `LineChart`, `BarChart` (grouped), `ScatterChart`, all with hover tooltips. Series colors are the
   `--series-1/2` CSS variables (blue/orange, validated for light and dark; not the good/bad status colors).
