@@ -1,0 +1,90 @@
+name: Build and push crypto-hub backend image
+
+# On every merge to master: build the production image, push it to GHCR with the
+# commit SHA as its tag, and write that tag into MyGrindLab/argo-cd
+# (apps/crypto-hub/kustomization.yaml). Argo CD then rolls it out.
+# The same image runs the API (backend) and the background sync (worker).
+on:
+  push:
+    branches: [ "master" ]
+    paths:
+      - 'backend/**'
+      - 'infrastructure/backend.Dockerfile'
+      - '.github/workflows/backend-docker.yml'
+  workflow_dispatch:
+
+concurrency:
+  # Two merges in quick succession would otherwise race to write the tag file.
+  group: crypto-hub-backend-image-deploy
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/mygrindlab/crypto-hub-backend
+
+jobs:
+  build:
+    name: Build and push image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: infrastructure/backend.Dockerfile
+          target: prod
+          # The immutable SHA tag is what gets deployed; latest is only a convenience.
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          push: true
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+  deploy:
+    name: Write image tag to GitOps repo
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout GitOps repo
+        uses: actions/checkout@v4
+        with:
+          repository: MyGrindLab/argo-cd
+          # Write deploy key for that one repo, not a PAT (a PAT reaches every repo).
+          ssh-key: ${{ secrets.GITOPS_DEPLOY_KEY }}
+          ref: master
+
+      - name: Update image tag
+        run: |
+          set -euo pipefail
+          FILE=apps/crypto-hub/kustomization.yaml
+          OLD=$(yq '(.images[] | select(.name == env(IMAGE))).newTag' "$FILE")
+          yq -i '(.images[] | select(.name == env(IMAGE))).newTag = "${{ github.sha }}"' "$FILE"
+          echo "backend image tag: $OLD -> ${{ github.sha }}"
+
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name  "crypto-hub-ci[bot]"
+          git config user.email "ci@crypto-hub.invalid"
+          if git diff --quiet; then
+            echo "tag unchanged - nothing to deploy"; exit 0
+          fi
+          git add apps/crypto-hub/kustomization.yaml
+          git commit -m "crypto-hub backend: deploy ${{ github.sha }}
+
+          Automated image tag update from ${{ github.repository }}@${{ github.sha }}.
+          Roll back by reverting this commit; Argo CD syncs the previous image."
+          # Retry once: the frontend deploy may have moved master underneath us.
+          git push origin master || { git pull --rebase origin master && git push origin master; }
