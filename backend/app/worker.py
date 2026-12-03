@@ -22,7 +22,7 @@ ATTEMPT_RETENTION_MS = 24 * 3600 * 1000
 
 
 def interval_seconds() -> float:
-    return float(os.getenv("SYNC_INTERVAL_MINUTES", "5")) * 60
+    return float(os.getenv("SYNC_INTERVAL_MINUTES", "15")) * 60
 
 
 def prune(now: int | None = None) -> None:

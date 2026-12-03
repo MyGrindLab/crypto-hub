@@ -37,7 +37,7 @@ Multi-user, read-only aggregator of Binance / OKX / Bybit account history, persi
   `cli` tools container) into a user's account; `make prod-user USER_NAME=<u>` creates an account (asks the password).
 
 Env: `DATABASE_URL`, `DATA_DIR` (/data, holds `secret.key`), `APP_SECRET`, `APP_ENV`, `ALLOW_REGISTRATION` (true),
-`TOKEN_TTL_DAYS` (30), `HISTORY_DAYS` (1825), `SYNC_INTERVAL_MINUTES` (5), `SYNC_CONCURRENCY` (2).
+`TOKEN_TTL_DAYS` (30), `HISTORY_DAYS` (1825), `SYNC_INTERVAL_MINUTES` (15), `SYNC_CONCURRENCY` (2).
 Dependencies are pinned exactly in `requirements*.txt`: bump deliberately, then `make check`.
 Keys must be **read-only**.
 

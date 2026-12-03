@@ -18,7 +18,7 @@ file: delete the values from it afterwards.
 - **Data is kept in PostgreSQL** (the `db` service, `db-data` volume, not exposed outside Docker; `make psql` opens a
   shell). `make down` keeps it, `make clean` deletes it. Back up `backend-data` with it: it holds the key encryption secret.
   The first sync of an exchange loads `HISTORY_DAYS` (default 1825 = 5 years, ~1 min); later syncs only fetch what is
-  new (~20 s). The `worker` container syncs every user every `SYNC_INTERVAL_MINUTES` (default 5), and **Sync now**
+  new (~20 s). The `worker` container syncs every user every `SYNC_INTERVAL_MINUTES` (default 15), and **Sync now**
   syncs at once; a Postgres lock keeps one sync per user at a time. History stays even after an exchange stops
   serving it (OKX trades older than 90 days).
 - Only **read-only** keys are accepted: the exchange is asked for the key's permissions when it is saved and on every

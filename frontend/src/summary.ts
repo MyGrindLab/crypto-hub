@@ -131,3 +131,12 @@ export function fmtDate(ms: number | null): string {
   if (!ms) return "—";
   return new Date(ms).toISOString().slice(0, 16).replace("T", " ");
 }
+
+/** A moment in the viewer's own time zone, with the zone shown, e.g. "Dec 3, 2026, 14:05 GMT+1". */
+export function fmtLocalTime(ms: number | null, timeZone?: string): string {
+  if (!ms) return "—";
+  return new Date(ms).toLocaleString(undefined, {
+    year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+    timeZoneName: "short", timeZone,
+  });
+}
