@@ -11,10 +11,13 @@ on:
       - 'backend/**'
       - 'infrastructure/backend.Dockerfile'
       - '.github/workflows/backend-docker.yml'
-  workflow_dispatch:
+  workflow_dispatch:   # re-deploy master by hand; other branches are refused below
 
 concurrency:
-  # Two merges in quick succession would otherwise race to write the tag file.
+  # Serialises this workflow's runs, so backend tags are written in merge order.
+  # Deliberately NOT shared with the frontend workflow: a group keeps only one
+  # pending run and cancels the others, which would silently drop a deploy.
+  # The race with the frontend deploy is handled by the push loop instead.
   group: crypto-hub-backend-image-deploy
   cancel-in-progress: false
 
@@ -24,6 +27,8 @@ env:
 jobs:
   build:
     name: Build and push image
+    # workflow_dispatch can target any branch: never ship unmerged code to prod.
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -55,9 +60,10 @@ jobs:
   deploy:
     name: Write image tag to GitOps repo
     needs: build
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: read   # the deploy key pushes, not GITHUB_TOKEN
     steps:
       - name: Checkout GitOps repo
         uses: actions/checkout@v4
@@ -67,26 +73,35 @@ jobs:
           ssh-key: ${{ secrets.GITOPS_DEPLOY_KEY }}
           ref: master
 
-      - name: Update image tag
+      - name: Write the tag and push
+        env:
+          SHA: ${{ github.sha }}
+          PART: backend
         run: |
           set -euo pipefail
           FILE=apps/crypto-hub/kustomization.yaml
-          OLD=$(yq '(.images[] | select(.name == env(IMAGE))).newTag' "$FILE")
-          yq -i '(.images[] | select(.name == env(IMAGE))).newTag = "${{ github.sha }}"' "$FILE"
-          echo "backend image tag: $OLD -> ${{ github.sha }}"
-
-      - name: Commit and push
-        run: |
-          set -euo pipefail
+          SEL='.images[] | select(.name == env(IMAGE))'
           git config user.name  "crypto-hub-ci[bot]"
           git config user.email "ci@crypto-hub.invalid"
-          if git diff --quiet; then
-            echo "tag unchanged - nothing to deploy"; exit 0
-          fi
-          git add apps/crypto-hub/kustomization.yaml
-          git commit -m "crypto-hub backend: deploy ${{ github.sha }}
-
-          Automated image tag update from ${{ github.repository }}@${{ github.sha }}.
-          Roll back by reverting this commit; Argo CD syncs the previous image."
-          # Retry once: the frontend deploy may have moved master underneath us.
-          git push origin master || { git pull --rebase origin master && git push origin master; }
+          # Each attempt starts from the current master and re-applies the edit, so
+          # a concurrent frontend deploy can never leave a conflict or a half rebase.
+          for attempt in 1 2 3 4 5; do
+            git fetch -q origin master
+            git reset -q --hard origin/master
+            # A missing entry (renamed image, typo) must fail, not pass as "unchanged".
+            yq -e "$SEL" "$FILE" >/dev/null || { echo "::error::no images[] entry for $IMAGE in $FILE"; exit 1; }
+            OLD=$(yq "($SEL).newTag" "$FILE")
+            yq -i "($SEL).newTag = strenv(SHA)" "$FILE"
+            [ "$(yq "($SEL).newTag" "$FILE")" = "$SHA" ] || { echo "::error::tag not written to $FILE"; exit 1; }
+            if git diff --quiet; then
+              echo "$PART already at $SHA - nothing to deploy"; exit 0
+            fi
+            git commit -qam "crypto-hub $PART: deploy $SHA" \
+              -m "Automated image tag update from ${{ github.repository }}@$SHA." \
+              -m "Roll back by reverting this commit; Argo CD syncs the previous image."
+            if git push -q origin HEAD:master; then
+              echo "$PART image tag: $OLD -> $SHA"; exit 0
+            fi
+            echo "push rejected (master moved), retrying ($attempt/5)"; sleep $((attempt * 3))
+          done
+          echo "::error::could not push the tag after 5 attempts"; exit 1
