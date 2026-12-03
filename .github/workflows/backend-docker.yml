@@ -25,8 +25,22 @@ env:
   IMAGE: ghcr.io/mygrindlab/crypto-hub-backend
 
 jobs:
+  # Nothing reaches prod unless this part's lint and tests pass (same targets as `make check`).
+  test:
+    name: Lint and test (backend)
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - run: make lint-backend test-backend
+
   build:
     name: Build and push image
+    needs: test
     # workflow_dispatch can target any branch: never ship unmerged code to prod.
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
@@ -34,17 +48,19 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3
 
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8  # v6
         with:
           context: backend
           file: infrastructure/backend.Dockerfile
@@ -66,11 +82,12 @@ jobs:
       contents: read   # the deploy key pushes, not GITHUB_TOKEN
     steps:
       - name: Checkout GitOps repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           repository: MyGrindLab/argo-cd
           # Write deploy key for that one repo, not a PAT (a PAT reaches every repo).
           ssh-key: ${{ secrets.GITOPS_DEPLOY_KEY }}
+          # The key stays in the git config for the push below; no third-party action runs after it.
           ref: master
 
       - name: Write the tag and push
