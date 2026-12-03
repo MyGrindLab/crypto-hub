@@ -7,6 +7,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 ## [Unreleased]
 
 ### Added
+- CI runs backend (ruff, pytest against PostgreSQL via uv) and frontend (typecheck, Vitest, build) checks on every push to a pull request, Dependabot's included
 - Portfolio dashboard across Binance, OKX and Bybit: holdings, USD value, average buy price and P&L per coin, with deposit/withdrawal/trade history (read-only API keys)
 - User accounts with their own encrypted, enforced read-only API keys (with a how-to per exchange) and portfolios; history is stored in PostgreSQL and synced incrementally in the background, with charts, statistics and a per-coin detail view
 - Transfers between your own exchanges are recognised (same on-chain tx id, or same coin and amount within hours) and shown as moves, not as money in or out
