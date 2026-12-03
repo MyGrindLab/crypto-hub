@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api, session } from "./api";
-import { fmtDate } from "./summary";
+import { fmtLocalTime } from "./summary";
 import type { ExchangeStatus, KeyStatus } from "./types";
 
 /** How to create a read-only key, per exchange. Menu names drift; the permission advice is what matters. */
@@ -226,7 +226,7 @@ export default function Settings({ statuses, onChanged, onAccountDeleted }: {
                 ) : (
                   <span className="muted">no key</span>
                 )}
-                {st?.last_sync && <span className="muted">last sync {fmtDate(st.last_sync)} UTC</span>}
+                {st?.last_sync && <span className="muted">last sync {fmtLocalTime(st.last_sync)}</span>}
               </div>
               {info === k.exchange && <Guide exchange={k.exchange} />}
               {st?.error && <p className="bad note">{st.error}</p>}

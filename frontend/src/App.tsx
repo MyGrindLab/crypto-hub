@@ -6,7 +6,7 @@ import Login from "./Login";
 import Settings from "./Settings";
 import { type SortKey, activityStats, exchangeSplit, monthlyFlows, movers, sortHoldings } from "./stats";
 import {
-  type Filters, type Holding, filterTransactions, fmtAmount, fmtDate, fmtPct, fmtUsd, isDust, mergeByCoin, portfolio,
+  type Filters, type Holding, filterTransactions, fmtAmount, fmtDate, fmtLocalTime, fmtPct, fmtUsd, isDust, mergeByCoin, portfolio,
   type Kind,
 } from "./summary";
 import type { Dashboard } from "./types";
@@ -116,7 +116,7 @@ function Home({ username, onLogout, onExpired }: { username: string; onLogout: (
           ))}
         </nav>
         <div className="header-right">
-          <span className="muted">{syncing ? <><span className="spinner" /> Syncing…</> : data?.exchanges.some((x) => x.last_sync) ? `Synced ${fmtDate(Math.max(...data.exchanges.map((x) => x.last_sync ?? 0)))} UTC` : ""}</span>
+          <span className="muted">{syncing ? <><span className="spinner" /> Syncing…</> : data?.exchanges.some((x) => x.last_sync) ? `Synced ${fmtLocalTime(Math.max(...data.exchanges.map((x) => x.last_sync ?? 0)))}` : ""}</span>
           <button onClick={startSync} disabled={syncing || connected.length === 0}>Sync now</button>
           <span className="user">{username}</span>
           <button className="link" onClick={onLogout}>Sign out</button>

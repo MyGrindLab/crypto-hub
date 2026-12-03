@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterTransactions, fmtAmount, fmtPct, fmtUsd, isDust, mergeByCoin, portfolio } from "./summary";
+import { filterTransactions, fmtAmount, fmtLocalTime, fmtPct, fmtUsd, isDust, mergeByCoin, portfolio } from "./summary";
 import type { SummaryRow, Transaction } from "./types";
 
 const row = (exchange: string, coin: string, over: Partial<SummaryRow> = {}): SummaryRow => ({
@@ -91,4 +91,12 @@ it("formats numbers", () => {
   expect(fmtUsd(0.001234)).toBe("$0.001234");
   expect(fmtPct(0.1234, true)).toBe("+12.3%");
   expect(fmtUsd(null)).toBe("—");
+});
+
+it("shows a sync time in the viewer's time zone, with the zone named", () => {
+  const t = Date.UTC(2026, 11, 3, 12, 5);
+  expect(fmtLocalTime(t, "Asia/Tokyo")).toMatch(/\b(21|09):05\b.*GMT\+9/);
+  expect(fmtLocalTime(t, "America/New_York")).toMatch(/\b0?7:05\b/);
+  expect(fmtLocalTime(t, "UTC")).toMatch(/\b12:05\b.*UTC/);
+  expect(fmtLocalTime(null)).toBe("—");
 });
