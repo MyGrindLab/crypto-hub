@@ -89,6 +89,51 @@ function KeyForm({ k, onSaved }: { k: KeyStatus; onSaved: () => void }) {
   );
 }
 
+/** Changes the account password; the backend signs out every other session. */
+function ChangePassword() {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setDone(false);
+    if (next !== confirm) { setError("Passwords don't match"); return; }
+    if (next === current) { setError("New password must be different from the current one"); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/me/password", { method: "POST", body: { current_password: current, new_password: next } });
+      setCurrent(""); setNext(""); setConfirm("");
+      setDone(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card">
+      <h2>Change password</h2>
+      <form onSubmit={submit} className="key-form">
+        <input type="password" placeholder="Current password" aria-label="Current password" value={current}
+          onChange={(e) => setCurrent(e.target.value)} required autoComplete="current-password" />
+        <input type="password" placeholder="New password" aria-label="New password" value={next}
+          onChange={(e) => setNext(e.target.value)} required minLength={8} autoComplete="new-password" />
+        <input type="password" placeholder="Confirm new password" aria-label="Confirm new password" value={confirm}
+          onChange={(e) => setConfirm(e.target.value)} required minLength={8} autoComplete="new-password" />
+        <button type="submit" className="primary" disabled={busy}>{busy ? "Changing…" : "Change password"}</button>
+        {error && <p className="bad" role="alert">{error}</p>}
+        {done && <p className="good" role="status">Password changed. Other devices were signed out.</p>}
+      </form>
+    </div>
+  );
+}
+
 /** Deletes the account and all its data, after the password is typed again. */
 function DeleteAccount({ onDeleted }: { onDeleted: () => void }) {
   const [open, setOpen] = useState(false);
@@ -197,6 +242,7 @@ export default function Settings({ statuses, onChanged, onAccountDeleted }: {
           );
         })}
       </div>
+      <ChangePassword />
       <DeleteAccount onDeleted={onAccountDeleted} />
     </section>
   );

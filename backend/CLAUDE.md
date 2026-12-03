@@ -28,7 +28,7 @@ Multi-user, read-only aggregator of Binance / OKX / Bybit account history, persi
   else same coin, amount within fee + 0.2%, arriving within 12h; closest first) and sets `counterpart` on both; matched
   amounts go to `moved_in/moved_out` instead of `deposited/withdrawn`. Computed on read, so no stored state. Averages and P&L are derived in the frontend after merging exchanges.
 - `app/main.py`: `POST /api/auth/{register,login,logout}`, `GET /api/auth/config` (is sign-up open:
-  `ALLOW_REGISTRATION`), `GET|DELETE /api/me` (delete needs the password; cascades everything), `GET|PUT|DELETE /api/keys[/{exchange}]` (PUT
+  `ALLOW_REGISTRATION`), `GET|DELETE /api/me` (delete needs the password; cascades everything), `POST /api/me/password` (current password, same limits; 403 if wrong; signs out other sessions), `GET|PUT|DELETE /api/keys[/{exchange}]` (PUT
   checks the key with one balance call, then starts a sync), `GET|POST /api/sync`, `GET /api/dashboard`. Auth: `Bearer` token.
   Failed logins / sign-ups are counted in `auth_attempts` (DB, so shared by API workers): 5 per username, 20 per IP per
   15 min; 5 sign-ups per IP per hour. Middleware adds `nosniff`, `DENY`, `no-store` headers. `APP_ENV=production` turns

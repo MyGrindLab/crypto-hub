@@ -182,12 +182,16 @@ def me(user: CurrentUser) -> dict:
     return {"username": user.username}
 
 
-@app.delete("/api/me")
-def delete_account(body: PasswordIn, user: CurrentUser, request: Request) -> dict:
-    """Deletes the account and everything stored for it (keys, history, sessions)."""
+def _login_keys(user: User, request: Request) -> tuple[str, str]:
+    """The same rate-limit keys a login of this user from this address uses."""
     ip = _client_ip(request)
-    user_key = f"login-user:{user.username.lower()}|{ip}"
-    ip_key = f"login-ip:{ip}"
+    return f"login-user:{user.username.lower()}|{ip}", f"login-ip:{ip}"
+
+
+def _verify_password(user: User, password: str, request: Request) -> None:
+    """Re-checks a signed-in user's password: 429 when rate-limited, 403 (never 401, which the
+    frontend treats as a logout) when wrong. Failures count towards the login limits."""
+    user_key, ip_key = _login_keys(user, request)
     with db.SessionLocal() as s:  # same limits as login: a stolen token can't brute-force here
         if (
             _attempts(s, user_key, WINDOW_MS) >= MAX_FAILURES_PER_USER
@@ -195,15 +199,52 @@ def delete_account(body: PasswordIn, user: CurrentUser, request: Request) -> dic
         ):
             raise HTTPException(429, "Too many wrong passwords: wait 15 minutes and try again")
         row = s.get(User, user.id)
-        ok = row is not None and security.check_password(body.password, row.password_hash)
+        ok = row is not None and security.check_password(password, row.password_hash)
     if not ok:
         _record(user_key, ip_key)
         raise HTTPException(403, "Wrong password")
+
+
+@app.delete("/api/me")
+def delete_account(body: PasswordIn, user: CurrentUser, request: Request) -> dict:
+    """Deletes the account and everything stored for it (keys, history, sessions)."""
+    _verify_password(user, body.password, request)
     with sync.user_lock(user.id, wait=True), db.SessionLocal() as s, s.begin():
         row = s.get(User, user.id)  # not while its sync is writing
         if row is not None:
             s.delete(row)  # foreign keys cascade to every user-owned table
     log.info("account %s deleted", user.id)
+    return {"ok": True}
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=8, max_length=256)
+
+
+@app.post("/api/me/password")
+def change_password(
+    body: PasswordChangeIn,
+    user: CurrentUser,
+    request: Request,
+    authorization: Annotated[str, Header()] = "",
+) -> dict:
+    """Changes the password and signs out every other session (this one stays signed in)."""
+    _verify_password(user, body.current_password, request)
+    if body.new_password == body.current_password:
+        raise HTTPException(400, "New password must be different from the current one")
+    keep = security.token_hash(_bearer(authorization))
+    user_key, _ = _login_keys(user, request)
+    with db.SessionLocal() as s, s.begin():
+        row = s.get(User, user.id)
+        if row is None:  # deleted since the token was checked
+            raise HTTPException(401, "Not signed in")
+        row.password_hash = security.hash_password(body.new_password)
+        s.execute(
+            delete(AuthToken).where(AuthToken.user_id == user.id, AuthToken.token_hash != keep)
+        )
+        s.execute(delete(AuthAttempt).where(AuthAttempt.key == user_key))  # as a login does
+    log.info("password changed for user %s", user.id)
     return {"ok": True}
 
 
