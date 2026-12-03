@@ -1,6 +1,6 @@
 /** Small shared presentational pieces. */
-import type { ReactNode } from "react";
-import { fmtPct, fmtUsd, type Kind } from "./summary";
+import { type ReactNode, useId } from "react";
+import { type Kind, PRESETS, type Preset, type Range, fmtPct, fmtUsd, rangeError } from "./summary";
 import type { Transaction } from "./types";
 
 export const TYPE_LABEL: Record<Kind, string> = {
@@ -40,6 +40,43 @@ export function Tile({ label, children, sub }: { label: string; children: ReactN
       <div className="muted">{label}</div>
       <div className="tile-value">{children}</div>
       {sub && <div className="muted tile-sub">{sub}</div>}
+    </div>
+  );
+}
+
+/**
+ * Time range picker: quick presets plus a custom from/to (date and time, in the viewer's time zone).
+ * Lays out inline, so it fits a `.filters` row or a card header.
+ */
+export function RangeFilter({ value, onChange, label = "Period" }: { value: Range; onChange: (r: Range) => void; label?: string }) {
+  const pick = (preset: Preset) => onChange({ ...value, preset });
+  const error = rangeError(value);
+  const id = useId();
+  const options: { key: Preset; label: string }[] = [...PRESETS, { key: "all", label: "All" }, { key: "custom", label: "Custom" }];
+  return (
+    <div className="range">
+      <div className="field">
+        <span id={id}>{label}</span>
+        <div className="seg" role="group" aria-labelledby={id}>
+          {options.map((o) => (
+            <button key={o.key} type="button" aria-pressed={value.preset === o.key} onClick={() => pick(o.key)}>{o.label}</button>
+          ))}
+        </div>
+      </div>
+      {value.preset === "custom" && (
+        <>
+          <label>From
+            <input type="datetime-local" value={value.from} max={value.to || undefined} aria-invalid={!!error}
+              onChange={(e) => onChange({ ...value, from: e.target.value })} />
+          </label>
+          <label>To
+            <input type="datetime-local" value={value.to} min={value.from || undefined} aria-invalid={!!error}
+              onChange={(e) => onChange({ ...value, to: e.target.value })} />
+          </label>
+          {(value.from || value.to) && <button type="button" className="link" onClick={() => onChange({ ...value, from: "", to: "" })}>Clear</button>}
+          {error && <span className="bad small" role="alert">{error}</span>}
+        </>
+      )}
     </div>
   );
 }

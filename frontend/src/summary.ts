@@ -79,26 +79,96 @@ export function portfolio(
 /** Dust = worth under $1 with no trading history; hidden by default. */
 export const isDust = (h: Holding) => (h.value ?? 0) < 1 && h.trades === 0;
 
+// --- time ranges --------------------------------------------------------------------
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+/** Quick ranges, counted back from now. */
+export const PRESETS = [
+  { key: "24h", label: "24h", ms: DAY },
+  { key: "7d", label: "7d", ms: 7 * DAY },
+  { key: "30d", label: "30d", ms: 30 * DAY },
+  { key: "90d", label: "90d", ms: 90 * DAY },
+  { key: "1y", label: "1y", ms: 365 * DAY },
+] as const;
+export type Preset = (typeof PRESETS)[number]["key"] | "all" | "custom";
+
+/** A time filter as the user picked it; custom bounds are `datetime-local` values in the viewer's time zone. */
+export interface Range {
+  preset: Preset;
+  from: string; // "YYYY-MM-DDTHH:mm" (or "YYYY-MM-DD"), "" = open
+  to: string;
+}
+export const ALL_TIME: Range = { preset: "all", from: "", to: "" };
+
+/** [from, to) in epoch ms; null = open on that side. */
+export interface Bounds {
+  from: number | null;
+  to: number | null;
+}
+const ALL_BOUNDS: Bounds = { from: null, to: null };
+
+/** "YYYY-MM-DD[THH:mm]" read in the viewer's time zone (Date.parse would read a bare date as UTC). */
+export function parseLocal(s: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(s);
+  if (!m) return null;
+  const [, y, mo, d, h = "0", mi = "0"] = m;
+  return new Date(+y, +mo - 1, +d, +h, +mi).getTime();
+}
+
+/** Bounds for a range. A custom `to` includes its whole minute, or its whole day when it is a bare date. */
+export function rangeBounds(r: Range, now = Date.now()): Bounds {
+  if (r.preset === "all") return ALL_BOUNDS;
+  if (r.preset !== "custom") {
+    const p = PRESETS.find((x) => x.key === r.preset);
+    return { from: p ? now - p.ms : null, to: null };
+  }
+  const from = parseLocal(r.from);
+  let to = parseLocal(r.to);
+  if (to !== null) {
+    if (r.to.includes("T")) to += 60_000;
+    else { const d = new Date(to); to = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(); } // DST-safe next midnight
+  }
+  return { from, to };
+}
+
+export const inBounds = (ms: number, b: Bounds) => (b.from === null || ms >= b.from) && (b.to === null || ms < b.to);
+
+/** Why a custom range can't match anything, or null when it is fine. */
+export function rangeError(r: Range): string | null {
+  if (r.preset !== "custom") return null;
+  const from = parseLocal(r.from), to = parseLocal(r.to);
+  return from !== null && to !== null && from > to ? "“From” is after “To”." : null;
+}
+
+/** First → last value change over a series of points, or null with fewer than two. */
+export function seriesChange(points: { y: number }[]): { abs: number; pct: number | null } | null {
+  if (points.length < 2) return null;
+  const a = points[0].y, b = points[points.length - 1].y;
+  return { abs: b - a, pct: a > 0 ? b / a - 1 : null };
+}
+
+// --- filters --------------------------------------------------------------------------
+
 export interface Filters {
   exchange: string;
   coin: string;
   type: string;
   q?: string; // free text: network, tx id, status, coin, quote
-  from?: string; // YYYY-MM-DD, UTC, inclusive
-  to?: string;
+  /** Time bounds from `rangeBounds()`; omitted = all time. */
+  bounds?: Bounds;
 }
 
 export function filterTransactions(txs: Transaction[], f: Filters): Transaction[] {
   const q = f.q?.trim().toLowerCase();
-  const from = f.from ? Date.parse(`${f.from}T00:00:00Z`) : null;
-  const to = f.to ? Date.parse(`${f.to}T00:00:00Z`) + 86_400_000 : null;
+  const b = f.bounds ?? ALL_BOUNDS;
   return txs.filter(
     (t) =>
       (f.exchange === "all" || t.exchange === f.exchange) &&
       (f.coin === "all" || t.coin === f.coin) &&
       (f.type === "all" || kind(t) === f.type) &&
-      (from === null || (t.timestamp ?? 0) >= from) &&
-      (to === null || (t.timestamp ?? 0) < to) &&
+      inBounds(t.timestamp ?? 0, b) &&
       (!q || [t.network, t.txid, t.status, t.coin, t.quote].some((v) => v?.toLowerCase().includes(q))),
   );
 }
@@ -127,9 +197,15 @@ export function fmtPct(n: number | null, signed = false): string {
   return `${sign}${Math.abs(n * 100).toFixed(1)}%`;
 }
 
-export function fmtDate(ms: number | null): string {
+/** The viewer's IANA time zone, e.g. "Europe/Berlin": dates below are shown in it. */
+export const LOCAL_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** Compact sortable date-time in the viewer's time zone: "2026-12-03 14:05". */
+export function fmtDate(ms: number | null, timeZone?: string): string {
   if (!ms) return "—";
-  return new Date(ms).toISOString().slice(0, 16).replace("T", " ");
+  return new Date(ms).toLocaleString("sv-SE", {
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZone,
+  });
 }
 
 /** A moment in the viewer's own time zone, with the zone shown, e.g. "Dec 3, 2026, 14:05 GMT+1". */

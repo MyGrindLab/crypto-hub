@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { ScatterChart, type Series } from "./charts";
 import { coinTrades } from "./stats";
-import { type Holding, fmtAmount, fmtDate, fmtPct, fmtUsd, mergeByCoin, portfolio } from "./summary";
+import { type Holding, LOCAL_TZ, fmtAmount, fmtDate, fmtPct, fmtUsd, mergeByCoin, portfolio } from "./summary";
 import type { Dashboard } from "./types";
 import { Pnl, TxBadge } from "./ui";
 
@@ -86,7 +86,7 @@ export default function CoinPanel({ holding: h, data, onClose }: { holding: Hold
 
         <h3>Operations <span className="muted">({ops.length})</span></h3>
         <table className="ops">
-          <thead><tr><th>Date (UTC)</th><th>Exchange</th><th>Type</th><th>Amount</th><th>Price</th><th>Total</th></tr></thead>
+          <thead><tr><th title={`Your time zone: ${LOCAL_TZ}`}>Date</th><th>Exchange</th><th>Type</th><th>Amount</th><th>Price</th><th>Total</th></tr></thead>
           <tbody>
             {ops.slice(0, 100).map((t) => (
               <tr key={t.id}>
