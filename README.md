@@ -58,6 +58,15 @@ make prod-ps · make prod-logs S=worker · make prod-down
   API keys can't be decrypted.
 - Production has its own database (separate from dev). Users add their keys again there.
 
+### Kubernetes (GrindLab cluster, https://mycryptohub.site)
+
+Merging to `master` runs `.github/workflows/{backend,frontend}-docker.yml`. They build the `prod` targets, push
+`ghcr.io/mygrindlab/crypto-hub-{backend,frontend}:<sha>` and write the tag into `MyGrindLab/argo-cd`
+(`apps/crypto-hub/kustomization.yaml`). Argo CD then rolls it out. This needs the repository secret `GITOPS_DEPLOY_KEY`,
+a write deploy key of `MyGrindLab/argo-cd`. The manifests, settings, k8s nginx config, secrets and the PostgreSQL
+database live in that repo (see its `docs/cluster-setup.md`). To roll back, revert the deploy commit there.
+Create a user: `kubectl -n crypto-hub exec -it deploy/backend -- python -m app.cli create-user <name>`.
+
 ---
 
 # app-base (template notes)

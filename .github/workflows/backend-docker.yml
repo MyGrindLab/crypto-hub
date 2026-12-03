@@ -1,0 +1,133 @@
+name: Build and push crypto-hub backend image
+
+# On every merge to master: build the production image, push it to GHCR with the
+# commit SHA as its tag, and write that tag into MyGrindLab/argo-cd
+# (apps/crypto-hub/kustomization.yaml). Argo CD then rolls it out.
+# The same image runs the API (backend) and the background sync (worker).
+on:
+  push:
+    branches: [ "master" ]
+    paths:
+      - 'backend/**'
+      - 'infrastructure/backend.Dockerfile'
+      - '.github/workflows/backend-docker.yml'
+  workflow_dispatch:   # re-deploy master by hand; other branches are refused below
+
+concurrency:
+  # Serialises this workflow's runs, so backend tags are written in merge order.
+  # Deliberately NOT shared with the frontend workflow: a group keeps only one
+  # pending run and cancels the others, which would silently drop a deploy.
+  # The race with the frontend deploy is handled by the push loop instead.
+  group: crypto-hub-backend-image-deploy
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/mygrindlab/crypto-hub-backend
+
+jobs:
+  # Nothing reaches prod unless this part's lint and tests pass (same targets as `make check`).
+  test:
+    name: Lint and test (backend)
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - run: make lint-backend test-backend
+
+  build:
+    name: Build and push image
+    needs: test
+    # workflow_dispatch can target any branch: never ship unmerged code to prod.
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3
+
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8  # v6
+        with:
+          context: backend
+          file: infrastructure/backend.Dockerfile
+          target: prod
+          # The immutable SHA tag is what gets deployed; latest is only a convenience.
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          push: true
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+  deploy:
+    name: Write image tag to GitOps repo
+    needs: build
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read   # the deploy key pushes, not GITHUB_TOKEN
+    steps:
+      - name: Checkout GitOps repo
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          repository: MyGrindLab/argo-cd
+          # Write deploy key for that one repo, not a PAT (a PAT reaches every repo).
+          ssh-key: ${{ secrets.GITOPS_DEPLOY_KEY }}
+          # The key stays in the git config for the push below; no third-party action runs after it.
+          ref: master
+
+      - name: Write the tag and push
+        env:
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}   # read-only: the compare call below
+          PART: backend
+        run: |
+          set -euo pipefail
+          FILE=apps/crypto-hub/kustomization.yaml
+          SEL='.images[] | select(.name == env(IMAGE))'
+          git config user.name  "crypto-hub-ci[bot]"
+          git config user.email "ci@crypto-hub.invalid"
+          # Each attempt starts from the current master and re-applies the edit, so
+          # a concurrent frontend deploy can never leave a conflict or a half rebase.
+          for attempt in 1 2 3 4 5; do
+            git fetch -q origin master
+            git reset -q --hard origin/master
+            # A missing entry (renamed image, typo) must fail, not pass as "unchanged".
+            yq -e "$SEL" "$FILE" >/dev/null || { echo "::error::no images[] entry for $IMAGE in $FILE"; exit 1; }
+            OLD=$(yq "($SEL).newTag" "$FILE")
+            # Never go back: re-running an older run must not replace a newer image.
+            # compare OLD...SHA is "behind" when SHA is an ancestor of the deployed commit.
+            # (Unknown OLD, e.g. "initial": the call fails and the deploy goes ahead.)
+            if [ "$OLD" != "$SHA" ] &&
+               [ "$(gh api "repos/$REPO/compare/$OLD...$SHA" --jq .status 2>/dev/null || true)" = behind ]; then
+              echo "::warning::$SHA is older than the deployed $OLD - not deploying"; exit 0
+            fi
+            yq -i "($SEL).newTag = strenv(SHA)" "$FILE"
+            [ "$(yq "($SEL).newTag" "$FILE")" = "$SHA" ] || { echo "::error::tag not written to $FILE"; exit 1; }
+            if git diff --quiet; then
+              echo "$PART already at $SHA - nothing to deploy"; exit 0
+            fi
+            git commit -qam "crypto-hub $PART: deploy $SHA" \
+              -m "Automated image tag update from ${{ github.repository }}@$SHA." \
+              -m "Roll back by reverting this commit; Argo CD syncs the previous image."
+            if git push -q origin HEAD:master; then
+              echo "$PART image tag: $OLD -> $SHA"; exit 0
+            fi
+            echo "push rejected (master moved), retrying ($attempt/5)"; sleep $((attempt * 3))
+          done
+          echo "::error::could not push the tag after 5 attempts"; exit 1
