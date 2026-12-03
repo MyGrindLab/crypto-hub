@@ -6,11 +6,11 @@ import Login from "./Login";
 import Settings from "./Settings";
 import { type SortKey, activityStats, exchangeSplit, monthlyFlows, movers, sortHoldings } from "./stats";
 import {
-  type Filters, type Holding, filterTransactions, fmtAmount, fmtDate, fmtLocalTime, fmtPct, fmtUsd, isDust, mergeByCoin, portfolio,
-  type Kind,
+  ALL_TIME, type Filters, type Holding, LOCAL_TZ, type Range, filterTransactions, fmtAmount, fmtDate, fmtLocalTime, fmtPct, fmtUsd,
+  inBounds, isDust, type Kind, mergeByCoin, portfolio, rangeBounds, rangeError, seriesChange,
 } from "./summary";
 import type { Dashboard } from "./types";
-import { Pnl, TYPE_LABEL, Tile, TxBadge } from "./ui";
+import { Pnl, RangeFilter, TYPE_LABEL, Tile, TxBadge } from "./ui";
 
 const TABS = ["overview", "holdings", "activity", "statistics", "settings"] as const;
 type Tab = (typeof TABS)[number];
@@ -190,6 +190,12 @@ function Overview({ data, holdings, totals, exchange, onCoin }: {
   const split = exchangeSplit(data.summary, data.prices);
   const { best, worst } = movers(holdings);
   const pnlPct = totals.invested > 0 ? totals.unrealized / totals.invested : null;
+  const [range, setRange] = useState<Range>({ ...ALL_TIME, preset: "30d" });
+  const points = useMemo(() => {
+    const b = rangeBounds(range);
+    return data.snapshots.filter((s) => inBounds(s.timestamp, b)).map((s) => ({ x: s.timestamp, y: s.value }));
+  }, [data.snapshots, range]);
+  const change = seriesChange(points);
 
   return (
     <>
@@ -202,11 +208,23 @@ function Overview({ data, holdings, totals, exchange, onCoin }: {
 
       <div className="grid-2">
         <div className="card">
-          <h2>Portfolio value over time {exchange !== "all" && <span className="muted">(all exchanges)</span>}</h2>
+          <div className="card-head">
+            <h2>Portfolio value over time {exchange !== "all" && <span className="muted">(all exchanges)</span>}</h2>
+            <RangeFilter value={range} onChange={setRange} label="Range" />
+          </div>
+          {change && (
+            <p className="muted small range-change">
+              <Pnl value={change.abs} pct={change.pct} /> since {fmtLocalTime(points[0].x)}
+            </p>
+          )}
           <LineChart
-            points={data.snapshots.map((s) => ({ x: s.timestamp, y: s.value }))}
+            points={points}
+            zero={false}
             fmt={(v) => fmtUsd(v).replace(/\.\d+$/, "")}
-            empty="Fills in as syncs run: one point per sync (automatic every hour)."
+            empty={data.snapshots.length < 2
+              ? "Fills in as syncs run: one point per sync (they run automatically in the background)."
+              : rangeError(range) ? "Fix the range above to see the chart."
+              : "Fewer than two snapshots in this range: pick a longer one."}
           />
         </div>
         <div className="card">
@@ -358,9 +376,10 @@ function Holdings({ holdings, onCoin }: { holdings: Holding[]; onCoin: (coin: st
 // --- activity -----------------------------------------------------------------------
 
 function Activity({ txs, coins }: { txs: Dashboard["transactions"]; coins: string[] }) {
-  const [f, setF] = useState<Filters>({ exchange: "all", coin: "all", type: "all", q: "", from: "", to: "" });
+  const [f, setF] = useState<Filters>({ exchange: "all", coin: "all", type: "all", q: "" });
+  const [range, setRange] = useState<Range>(ALL_TIME);
   const [page, setPage] = useState(0);
-  const rows = useMemo(() => filterTransactions(txs, f), [txs, f]);
+  const rows = useMemo(() => filterTransactions(txs, { ...f, bounds: rangeBounds(range) }), [txs, f, range]);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
   const set = (patch: Partial<Filters>) => { setF((x) => ({ ...x, ...patch })); setPage(0); };
 
@@ -379,8 +398,7 @@ function Activity({ txs, coins }: { txs: Dashboard["transactions"]; coins: strin
             {(Object.keys(TYPE_LABEL) as Kind[]).map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
           </select>
         </label>
-        <label>From<input type="date" value={f.from} onChange={(e) => set({ from: e.target.value })} /></label>
-        <label>To<input type="date" value={f.to} onChange={(e) => set({ to: e.target.value })} /></label>
+        <RangeFilter value={range} onChange={(r) => { setRange(r); setPage(0); }} />
         <label>Search<input placeholder="Network, tx id, status…" value={f.q} onChange={(e) => set({ q: e.target.value })} /></label>
         <span className="muted count">{rows.length} operations</span>
       </section>
@@ -388,7 +406,7 @@ function Activity({ txs, coins }: { txs: Dashboard["transactions"]; coins: strin
         <table className="ops">
           <thead>
             <tr>
-              <th>Date (UTC)</th><th>Exchange</th><th>Type</th><th>Coin</th><th>Amount</th>
+              <th title={`Your time zone: ${LOCAL_TZ}`}>Date</th><th>Exchange</th><th>Type</th><th>Coin</th><th>Amount</th>
               <th>Price</th><th>Total</th><th>Total USD</th><th>Fee</th><th>Status</th>
             </tr>
           </thead>

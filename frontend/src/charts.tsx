@@ -1,5 +1,6 @@
 /** Small dependency-free SVG charts with hover tooltips. Colors come from CSS variables (styles.css). */
 import { type MouseEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { fmtDate, fmtLocalTime } from "./summary";
 
 const M = { top: 12, right: 16, bottom: 26, left: 64 };
 
@@ -28,14 +29,14 @@ export function niceTicks(min: number, max: number, count = 4): number[] {
   return ticks;
 }
 
-/** Axis date: time of day for short spans, day for weeks, month + year beyond. */
-function axisDate(ms: number, span: number) {
+/** Axis date in the viewer's time zone: time of day for short spans, day for weeks, month + year beyond. */
+export function axisDate(ms: number, span: number, timeZone?: string) {
   const d = new Date(ms);
-  if (span < 2 * 86_400_000) return d.toISOString().slice(11, 16);
-  if (span < 120 * 86_400_000) return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-  return d.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }) + ` '${d.toISOString().slice(2, 4)}`;
+  if (span < 2 * 86_400_000) return fmtDate(ms, timeZone).slice(11);
+  if (span < 120 * 86_400_000) return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone });
+  return d.toLocaleDateString("en-US", { month: "short", year: "2-digit", timeZone }).replace(" ", " '");
 }
-const fullDate = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const fullDate = (ms: number) => fmtDate(ms).slice(0, 10);
 
 /** Bar with a rounded data end (top) and a square baseline. */
 function barPath(x: number, y: number, w: number, h: number) {
@@ -46,7 +47,7 @@ function barPath(x: number, y: number, w: number, h: number) {
 function Tooltip({ x, y, width, children }: { x: number; y: number; width: number; children: ReactNode }) {
   const left = x > width - 180 ? x - 12 : x + 12;
   return (
-    <div className="tooltip" style={{ left, top: y, transform: x > width - 180 ? "translateX(-100%)" : undefined }}>
+    <div className="tooltip" style={{ left, top: y, transform: x > width - 180 ? "translate(-100%, -50%)" : undefined }}>
       {children}
     </div>
   );
@@ -67,18 +68,22 @@ function YAxis({ ticks, y, width, fmt }: { ticks: number[]; y: (v: number) => nu
 
 // --- line: one series over time, crosshair tooltip ------------------------------------
 
-export function LineChart({ points, fmt, height = 220, empty }: {
+export function LineChart({ points, fmt, height = 220, empty, zero = true }: {
   points: { x: number; y: number }[];
   fmt: (v: number) => string;
   height?: number;
   empty: string;
+  /** Start the y axis at 0; false fits it to the data so moves within a short range stay visible. */
+  zero?: boolean;
 }) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState<number | null>(null);
   if (points.length < 2) return <div ref={ref} className="chart-empty muted">{empty}</div>;
 
   const x0 = points[0].x, x1 = points[points.length - 1].x;
-  const ticks = niceTicks(Math.min(0, ...points.map((p) => p.y)), Math.max(...points.map((p) => p.y)));
+  const ys = points.map((p) => p.y);
+  const lo = Math.min(...ys), hi = Math.max(...ys), pad = (hi - lo) * 0.1 || Math.abs(hi) * 0.01;
+  const ticks = zero ? niceTicks(Math.min(0, lo), hi) : niceTicks(Math.max(0, lo - pad), hi + pad);
   const x = (v: number) => M.left + ((v - x0) / (x1 - x0 || 1)) * (width - M.left - M.right);
   const y = (v: number) => M.top + (1 - (v - ticks[0]) / (ticks[ticks.length - 1] - ticks[0])) * (height - M.top - M.bottom);
   const d = points.map((p, i) => `${i ? "L" : "M"}${x(p.x)},${y(p.y)}`).join("");
@@ -114,7 +119,7 @@ export function LineChart({ points, fmt, height = 220, empty }: {
       </svg>
       {h && (
         <Tooltip x={x(h.x)} y={y(h.y)} width={width}>
-          <div className="muted">{new Date(h.x).toISOString().slice(0, 16).replace("T", " ")} UTC</div>
+          <div className="muted">{fmtLocalTime(h.x)}</div>
           <strong>{fmt(h.y)}</strong>
         </Tooltip>
       )}

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { filterTransactions, fmtAmount, fmtLocalTime, fmtPct, fmtUsd, isDust, mergeByCoin, portfolio } from "./summary";
+import {
+  ALL_TIME, filterTransactions, fmtAmount, fmtDate, fmtLocalTime, fmtPct, fmtUsd, inBounds, isDust, mergeByCoin, parseLocal, portfolio,
+  rangeBounds, rangeError, seriesChange,
+} from "./summary";
 import type { SummaryRow, Transaction } from "./types";
 
 const row = (exchange: string, coin: string, over: Partial<SummaryRow> = {}): SummaryRow => ({
@@ -72,15 +75,56 @@ it("filters moves between exchanges apart from outside deposits", () => {
   expect(filterTransactions(txs, { ...all, type: "move" }).map((t) => t.exchange)).toEqual(["bybit"]);
 });
 
-it("filters transactions by date range (UTC, inclusive) and free text", () => {
-  const day = Date.UTC(2026, 0, 2);
+it("filters transactions by time bounds and free text", () => {
+  const day = new Date(2026, 0, 2).getTime(); // local midnight
   const txs = [
     { ...tx("okx", "BTC", "deposit"), timestamp: day + 3_600_000, network: "BEP20" },
     { ...tx("okx", "ETH", "deposit"), timestamp: day - 1 },
   ];
   const all = { exchange: "all", coin: "all", type: "all" };
-  expect(filterTransactions(txs, { ...all, from: "2026-01-02", to: "2026-01-02" })).toHaveLength(1);
+  const bounds = rangeBounds({ preset: "custom", from: "2026-01-02", to: "2026-01-02" });
+  expect(filterTransactions(txs, { ...all, bounds }).map((t) => t.coin)).toEqual(["BTC"]);
+  expect(filterTransactions(txs, all)).toHaveLength(2);
   expect(filterTransactions(txs, { ...all, q: "bep" })[0].coin).toBe("BTC");
+});
+
+describe("time ranges", () => {
+  const now = Date.UTC(2026, 11, 3, 12);
+
+  it("reads datetime-local values in the viewer's time zone", () => {
+    expect(parseLocal("2026-01-02T10:30")).toBe(new Date(2026, 0, 2, 10, 30).getTime());
+    expect(parseLocal("2026-01-02")).toBe(new Date(2026, 0, 2).getTime());
+    expect(parseLocal("")).toBeNull();
+  });
+
+  it("counts presets back from now and leaves the end open", () => {
+    expect(rangeBounds({ ...ALL_TIME, preset: "24h" }, now)).toEqual({ from: now - 86_400_000, to: null });
+    expect(rangeBounds({ ...ALL_TIME, preset: "7d" }, now).from).toBe(now - 7 * 86_400_000);
+    expect(rangeBounds(ALL_TIME, now)).toEqual({ from: null, to: null });
+  });
+
+  it("includes the whole last minute (or day) of a custom range, and allows open sides", () => {
+    const b = rangeBounds({ preset: "custom", from: "2026-01-02T10:00", to: "2026-01-02T10:30" });
+    const at = (h: number, m: number, s = 0) => new Date(2026, 0, 2, h, m, s).getTime();
+    expect(inBounds(at(9, 59, 59), b)).toBe(false);
+    expect(inBounds(at(10, 0), b)).toBe(true);
+    expect(inBounds(at(10, 30, 59), b)).toBe(true);
+    expect(inBounds(at(10, 31), b)).toBe(false);
+    expect(rangeBounds({ preset: "custom", from: "", to: "2026-01-02" }))
+      .toEqual({ from: null, to: new Date(2026, 0, 3).getTime() });
+  });
+
+  it("flags a custom range that ends before it starts", () => {
+    expect(rangeError({ preset: "custom", from: "2026-01-03T00:00", to: "2026-01-02T00:00" })).toMatch(/after/);
+    expect(rangeError({ preset: "custom", from: "2026-01-02T00:00", to: "2026-01-02T00:00" })).toBeNull();
+    expect(rangeError({ preset: "30d", from: "2026-01-03T00:00", to: "2026-01-02T00:00" })).toBeNull();
+  });
+
+  it("measures the change over a series", () => {
+    expect(seriesChange([{ y: 100 }, { y: 90 }, { y: 125 }])).toEqual({ abs: 25, pct: 0.25 });
+    expect(seriesChange([{ y: 0 }, { y: 5 }])).toEqual({ abs: 5, pct: null });
+    expect(seriesChange([{ y: 1 }])).toBeNull();
+  });
 });
 
 it("formats numbers", () => {
@@ -99,4 +143,11 @@ it("shows a sync time in the viewer's time zone, with the zone named", () => {
   expect(fmtLocalTime(t, "America/New_York")).toMatch(/\b0?7:05\b/);
   expect(fmtLocalTime(t, "UTC")).toMatch(/\b12:05\b.*UTC/);
   expect(fmtLocalTime(null)).toBe("—");
+});
+
+it("shows table dates in the viewer's time zone", () => {
+  const t = Date.UTC(2026, 11, 3, 23, 5);
+  expect(fmtDate(t, "UTC")).toBe("2026-12-03 23:05");
+  expect(fmtDate(t, "Asia/Tokyo")).toBe("2026-12-04 08:05");
+  expect(fmtDate(null)).toBe("—");
 });
