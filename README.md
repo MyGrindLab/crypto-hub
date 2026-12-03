@@ -58,7 +58,7 @@ make prod-ps · make prod-logs S=worker · make prod-down
   API keys can't be decrypted.
 - Production has its own database (separate from dev). Users add their keys again there.
 
-### Kubernetes (GrindLab cluster, https://mycryptohub.site)
+### Kubernetes (GrindLab cluster, https://crypto-hub.bison-luma.ts.net, tailnet only)
 
 Merging to `master` runs `.github/workflows/{backend,frontend}-docker.yml`. They build the `prod` targets, push
 `ghcr.io/mygrindlab/crypto-hub-{backend,frontend}:<sha>` and write the tag into `MyGrindLab/argo-cd`
