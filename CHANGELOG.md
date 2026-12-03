@@ -16,7 +16,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - Delete your account and everything stored for it from Settings
 - Change your password from Settings (signs out your other devices) ([#14](https://github.com/MyGrindLab/crypto-hub/pull/14))
 - Browser tab icon (favicon) ([#14](https://github.com/MyGrindLab/crypto-hub/pull/14))
-- CI builds the backend and frontend images on every merge to master, pushes them to GHCR and deploys them to the GrindLab cluster through Argo CD (https://mycryptohub.site)
+- CI builds the backend and frontend images on every merge to master, pushes them to GHCR and deploys them to the GrindLab cluster through Argo CD (https://crypto-hub.bison-luma.ts.net, tailnet only)
 <!-- - New capability, one line, with the PR and Jira key: `Health endpoint at /healthz ([#12](...), PROJ-123)` -->
 
 ### Changed
