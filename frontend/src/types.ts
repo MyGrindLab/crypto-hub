@@ -70,3 +70,36 @@ export interface KeyStatus {
   key_hint: string | null;
   needs_passphrase: boolean;
 }
+
+/** One open spot order (GET /api/orders). Ids are "<exchange>:<orderId>". */
+export interface OpenOrder {
+  id: string;
+  exchange: string;
+  symbol: string; // "BTC/USDT"
+  coin: string;
+  quote: string;
+  side: "buy" | "sell";
+  type: string; // exchange order type: "limit", "market", "stop_loss_limit", …
+  /** A conditional (stop / trigger) order. */
+  trigger: boolean;
+  price: number | null;
+  stop_price: number | null;
+  amount: number;
+  filled: number;
+  remaining: number | null;
+  timestamp: number | null;
+}
+
+/** Live per-exchange status of the open-orders fetch (no "pending": orders are read live, not synced). */
+export interface OrderExchangeStatus {
+  name: string;
+  state: "ok" | "error" | "not_configured";
+  error: string | null;
+  warnings: string[];
+}
+
+export interface OrdersResponse {
+  generated_at: number;
+  exchanges: OrderExchangeStatus[]; // all exchanges, fixed order
+  orders: OpenOrder[]; // newest first
+}

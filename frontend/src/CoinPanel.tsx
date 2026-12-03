@@ -1,14 +1,21 @@
 import { useEffect, useMemo } from "react";
 import { ScatterChart, type Series } from "./charts";
+import { filterOrders } from "./orders";
 import { coinTrades } from "./stats";
 import { type Holding, fmtAmount, fmtDate, fmtPct, fmtUsd, mergeByCoin, portfolio } from "./summary";
-import type { Dashboard } from "./types";
-import { Pnl, TxBadge } from "./ui";
+import type { Dashboard, OpenOrder } from "./types";
+import { OrdersTable, Pnl, TxBadge } from "./ui";
 
 const SIDES: Series[] = [{ name: "Buy", cls: "s1" }, { name: "Sell", cls: "s2" }];
 
-/** Side panel with everything about one coin: P&L, trades chart, per-exchange split, operations. */
-export default function CoinPanel({ holding: h, data, onClose }: { holding: Holding; data: Dashboard; onClose: () => void }) {
+/** Side panel with everything about one coin: P&L, trades chart, per-exchange split, open orders, operations.
+ * `orders` is every open order (all coins, all exchanges), or null while not loaded yet. */
+export default function CoinPanel({ holding: h, data, orders, onClose }: {
+  holding: Holding;
+  data: Dashboard;
+  orders: OpenOrder[] | null;
+  onClose: () => void;
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -17,6 +24,7 @@ export default function CoinPanel({ holding: h, data, onClose }: { holding: Hold
 
   const trades = useMemo(() => coinTrades(data.transactions, h.coin), [data, h.coin]);
   const ops = useMemo(() => data.transactions.filter((t) => t.coin === h.coin), [data, h.coin]);
+  const coinOrders = useMemo(() => filterOrders(orders ?? [], "all", h.coin), [orders, h.coin]);
   const perExchange = useMemo(
     () => data.exchanges
       .map((x) => portfolio(mergeByCoin(data.summary.filter((r) => r.coin === h.coin), x.name), data.prices, data.usd_coins).holdings[0])
@@ -83,6 +91,13 @@ export default function CoinPanel({ holding: h, data, onClose }: { holding: Hold
             </table>
           </div>
         </div>
+
+        {coinOrders.length > 0 && (
+          <>
+            <h3>Open orders <span className="muted">({coinOrders.length})</span></h3>
+            <div className="scroll-x"><OrdersTable orders={coinOrders} empty="" /></div>
+          </>
+        )}
 
         <h3>Operations <span className="muted">({ops.length})</span></h3>
         <table className="ops">

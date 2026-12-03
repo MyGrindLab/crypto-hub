@@ -199,3 +199,15 @@ main.login label, .key-form { display: flex; flex-direction: column; gap: 4px; c
 
 .danger-zone { margin-top: 24px; max-width: 520px; }
 .danger-zone h2 { margin-top: 0; }
+
+/* --- open orders ------------------------------------------------------------- */
+.orders th:nth-child(-n+5), .orders td:nth-child(-n+5) { text-align: left; }
+.tag {
+  margin-left: 6px; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px;
+  font-size: 11px; font-weight: 600; color: var(--warn);
+}
+.scroll-x { overflow-x: auto; }
+.orders-bar { align-items: center; }
+.orders-bar .count { padding-bottom: 0; }
+.banners { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.banners .banner { margin: 0; }

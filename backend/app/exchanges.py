@@ -181,11 +181,14 @@ def normalize_trade(exchange: str, t: dict) -> dict | None:
 # --- fetching ----------------------------------------------------------------
 
 
-def _paginated(fn, *args, **kwargs):
-    """Let ccxt page through the request; fall back to one plain call if it can't."""
+def _paginated(fn, *args, max_calls: int = 100, **kwargs):
+    """Let ccxt page through the request (at most `max_calls` requests); fall back to one plain
+    call if it can't."""
     params = kwargs.pop("params", {})
     try:
-        return fn(*args, **kwargs, params={**params, "paginate": True, "paginationCalls": 100})
+        return fn(
+            *args, **kwargs, params={**params, "paginate": True, "paginationCalls": max_calls}
+        )
     except ccxt.AuthenticationError:
         raise
     except ccxt.BaseError as exc:
@@ -384,6 +387,117 @@ def collect(
         "warnings": warnings,
         "failed": failed,  # labels of the parts that failed
     }
+
+
+# --- open orders (live, never stored) --------------------------------------------
+
+ORDER_TIMEOUT_MS = 8000  # per ccxt request: the whole /api/orders call has a 20 s deadline
+ORDER_PAGINATION_CALLS = 5
+
+# Open-order calls per exchange: (params, trigger orders?, fatal?). The first (regular orders) is
+# fatal; a failing algo/trigger call only adds a warning and the regular orders are still shown.
+OPEN_ORDER_CALLS: dict[str, tuple[tuple[dict, bool, bool], ...]] = {
+    "binance": (({"type": "spot"}, False, True),),
+    "okx": (
+        ({"instType": "SPOT"}, False, True),
+        ({"instType": "SPOT", "trigger": True}, True, False),
+        ({"instType": "SPOT", "trigger": True, "ordType": "conditional,oco"}, True, False),
+    ),
+    "bybit": (
+        ({"type": "spot"}, False, True),
+        ({"type": "spot", "trigger": True}, True, False),
+    ),
+}
+
+
+def _num(value) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def normalize_order(exchange: str, o: dict, trigger: bool = False) -> dict | None:
+    """One open spot order; None for a non-spot symbol, an order without id, or a side other
+    than buy/sell.
+    `trigger` marks orders that came from an algo/trigger call; an order carrying a trigger price
+    (Binance STOP_LOSS_LIMIT, ...) counts as one too."""
+    symbol = o.get("symbol") or ""
+    if "/" not in symbol or ":" in symbol:  # spot only; skip derivatives
+        return None
+    order_id = o.get("id")
+    if not order_id:
+        log.warning("%s open order without id skipped", exchange)
+        return None
+    side = str(o.get("side") or "").lower()
+    if side not in ("buy", "sell"):  # the API contract only has buy | sell
+        log.warning("%s open order %s with side %r skipped", exchange, order_id, o.get("side"))
+        return None
+    base, quote = symbol.split("/", 1)
+    stop_price = next(
+        (
+            v
+            for k in ("triggerPrice", "stopPrice", "stopLossPrice", "takeProfitPrice")
+            if (v := _num(o.get(k)))
+        ),
+        None,
+    )
+    return {
+        "id": f"{exchange}:{order_id}",
+        "exchange": exchange,
+        "symbol": symbol,
+        "coin": canonical(base),
+        "quote": quote,
+        "side": side,
+        "type": str(o.get("type") or "unknown").lower(),
+        "trigger": bool(trigger or stop_price is not None),
+        "price": _num(o.get("price")),
+        "stop_price": stop_price,
+        "amount": _num(o.get("amount")) or 0.0,
+        "filled": _num(o.get("filled")) or 0.0,
+        "remaining": _num(o.get("remaining")),
+        "timestamp": o.get("timestamp"),
+    }
+
+
+def fetch_open_orders(name: str, ex) -> dict:
+    """Current open spot orders of one exchange, regular and algo/trigger ones, deduped by id.
+    Raises on the regular-orders call; an algo/trigger call failing becomes a warning."""
+    ex.timeout = ORDER_TIMEOUT_MS
+    if name == "binance":
+        # ccxt refuses a symbol-less call unless this is acknowledged (it costs more weight).
+        if not isinstance(getattr(ex, "options", None), dict):
+            ex.options = {}
+        ex.options["warnOnFetchOpenOrdersWithoutSymbol"] = False
+    warnings: list[str] = []
+    orders: dict[str, dict] = {}
+    for params, trigger, fatal in OPEN_ORDER_CALLS[name]:
+        try:
+            if name == "binance":
+                # One call returns every open order: ccxt has no pagination for it, and the
+                # paginate params would be sent to Binance as unknown query params.
+                raw = ex.fetch_open_orders(None, params=dict(params))
+            else:
+                raw = _paginated(
+                    ex.fetch_open_orders,
+                    None,
+                    max_calls=ORDER_PAGINATION_CALLS,
+                    params=dict(params),
+                )
+        except ccxt.BaseError as exc:
+            if fatal:
+                raise
+            label = params.get("ordType") or "trigger"
+            log.warning("%s %s open orders failed: %s", name, label, exc)
+            warnings.append(f"{label} orders: {str(exc)[:300]}")
+            continue
+        for o in raw or []:
+            n = normalize_order(name, o, trigger=trigger)
+            if n is not None:
+                orders.setdefault(n["id"], n)
+    return {"orders": list(orders.values()), "warnings": warnings}
 
 
 def history_start(now_ms: int | None = None) -> int:

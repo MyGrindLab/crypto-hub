@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, text
 
-from app import db, exchanges, security, sync
+from app import db, exchanges, orders, security, sync
 from app.dashboard import build_dashboard
 from app.db import ApiKey, AuthAttempt, AuthToken, Balance, SyncState, User
 
@@ -295,3 +295,10 @@ def sync_status(user: CurrentUser) -> dict:
 @app.get("/api/dashboard")
 def dashboard(user: CurrentUser) -> dict:
     return build_dashboard(user.id, syncing=sync.is_syncing(user.id))
+
+
+@app.get("/api/orders")
+def open_orders(user: CurrentUser, refresh: bool = False) -> dict:
+    """Live open spot orders on every configured exchange; per-exchange failures are reported
+    in `exchanges`, never as an HTTP error. `?refresh=1` skips the short per-user cache."""
+    return orders.open_orders(user.id, refresh=refresh)

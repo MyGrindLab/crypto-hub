@@ -1,18 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Unauthorized, api, session } from "./api";
 import { BarChart, LineChart, type Series } from "./charts";
 import CoinPanel from "./CoinPanel";
 import Login from "./Login";
+import { filterOrders, isFresh, orderCoins } from "./orders";
 import Settings from "./Settings";
 import { type SortKey, activityStats, exchangeSplit, monthlyFlows, movers, sortHoldings } from "./stats";
 import {
   type Filters, type Holding, filterTransactions, fmtAmount, fmtDate, fmtPct, fmtUsd, isDust, mergeByCoin, portfolio,
   type Kind,
 } from "./summary";
-import type { Dashboard } from "./types";
-import { Pnl, TYPE_LABEL, Tile, TxBadge } from "./ui";
+import type { Dashboard, OrdersResponse } from "./types";
+import { OrdersTable, Pnl, TYPE_LABEL, Tile, TxBadge } from "./ui";
 
-const TABS = ["overview", "holdings", "activity", "statistics", "settings"] as const;
+const TABS = ["overview", "holdings", "activity", "orders", "statistics", "settings"] as const;
 type Tab = (typeof TABS)[number];
 const PAGE = 50;
 
@@ -69,6 +70,36 @@ function Home({ username, onLogout, onExpired }: { username: string; onLogout: (
   }, [handle]);
 
   useEffect(() => void load(), [load]);
+
+  // Open orders are read live (not synced). One copy shared by the Orders tab and the coin panel: fetched when
+  // either opens and the copy is missing or older than 15 s, or on Refresh. Never polled.
+  const [orders, setOrders] = useState<OrdersResponse | null>(null);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const ordersFetchedAt = useRef<number | null>(null);
+  const ordersInFlight = useRef(false);
+
+  const loadOrders = useCallback(async (refresh = false) => {
+    if (ordersInFlight.current || (!refresh && isFresh(ordersFetchedAt.current, Date.now()))) return;
+    ordersInFlight.current = true;
+    setOrdersLoading(true);
+    try {
+      const o = await api<OrdersResponse>(refresh ? "/orders?refresh=1" : "/orders");
+      setOrders(o);
+      ordersFetchedAt.current = Date.now();
+      setOrdersError(null);
+    } catch (e) {
+      if (e instanceof Unauthorized) onExpired();
+      else setOrdersError(e instanceof Error ? e.message : String(e));
+    } finally {
+      ordersInFlight.current = false;
+      setOrdersLoading(false);
+    }
+  }, [onExpired]);
+
+  useEffect(() => {
+    if (tab === "orders" || coin) void loadOrders();
+  }, [tab, coin, loadOrders]);
   useEffect(() => {
     const onHash = () => setTab(tabFromHash());
     window.addEventListener("hashchange", onHash);
@@ -165,11 +196,17 @@ function Home({ username, onLogout, onExpired }: { username: string; onLogout: (
       )}
       {data && connected.length > 0 && tab === "holdings" && <Holdings holdings={holdings} onCoin={setCoin} />}
       {data && connected.length > 0 && tab === "activity" && <Activity txs={txs} coins={holdings.map((h) => h.coin)} />}
+      {data && connected.length > 0 && tab === "orders" && (
+        <Orders
+          data={orders} loading={ordersLoading} error={ordersError} exchange={exchange}
+          onRefresh={() => void loadOrders(true)} onAddKeys={() => go("settings")}
+        />
+      )}
       {data && connected.length > 0 && tab === "statistics" && <Statistics txs={txs} />}
       {data && tab === "settings" && <Settings statuses={data.exchanges} onChanged={() => { setSyncing(true); load(); }} onAccountDeleted={onExpired} />}
       {!data && !error && <p className="muted">Loading…</p>}
 
-      {selected && data && <CoinPanel holding={selected} data={data} onClose={() => setCoin(null)} />}
+      {selected && data && <CoinPanel holding={selected} data={data} orders={orders?.orders ?? null} onClose={() => setCoin(null)} />}
     </main>
   );
 }
@@ -418,6 +455,73 @@ function Activity({ txs, coins }: { txs: Dashboard["transactions"]; coins: strin
           <button disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>Older →</button>
         </div>
       )}
+    </>
+  );
+}
+
+// --- open orders --------------------------------------------------------------------
+
+function Orders({ data, loading, error, exchange, onRefresh, onAddKeys }: {
+  data: OrdersResponse | null;
+  loading: boolean;
+  error: string | null;
+  exchange: string;
+  onRefresh: () => void;
+  onAddKeys: () => void;
+}) {
+  const [coin, setCoin] = useState("all");
+  const onExchange = useMemo(() => filterOrders(data?.orders ?? [], exchange), [data, exchange]);
+  const rows = useMemo(() => filterOrders(onExchange, "all", coin), [onExchange, coin]);
+  const coins = orderCoins(onExchange);
+  if (coin !== "all" && !coins.includes(coin)) coins.push(coin); // keep the current choice selectable
+
+  const statuses = (data?.exchanges ?? []).filter((x) => exchange === "all" || x.name === exchange);
+  const failed = statuses.filter((x) => x.state === "error");
+  const warnings = statuses.flatMap((x) => x.warnings.map((w) => `${x.name}: ${w}`));
+  const noneConfigured = data !== null && data.exchanges.every((x) => x.state === "not_configured");
+
+  return (
+    <>
+      <section className="filters orders-bar">
+        <label>Coin
+          <select value={coin} onChange={(e) => setCoin(e.target.value)}>
+            <option value="all">All</option>
+            {coins.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </label>
+        <button onClick={onRefresh} disabled={loading} aria-busy={loading}>
+          {loading ? <><span className="spinner" /> Refreshing…</> : "Refresh"}
+        </button>
+        {data && <span className="muted">As of {fmtDate(data.generated_at)} UTC</span>}
+        <span className="muted count">{rows.length} open order{rows.length === 1 ? "" : "s"}</span>
+      </section>
+
+      {(error || failed.length > 0) && (
+        <div className="banners" role="alert">
+          {error && <p className="banner bad">Could not load open orders: {error}</p>}
+          {failed.map((x) => <p key={x.name} className="banner warn">{x.name}: {x.error ?? "could not load open orders"}</p>)}
+        </div>
+      )}
+
+      {noneConfigured ? (
+        <div className="card empty">
+          <h2>No exchange connected</h2>
+          <p className="muted">Add a read-only API key to see your open orders.</p>
+          <button className="primary" onClick={onAddKeys}>Add API keys</button>
+        </div>
+      ) : (data || loading) && (
+        <div className="table-wrap">
+          <OrdersTable orders={rows} loading={loading && !data} empty="No open spot orders" />
+        </div>
+      )}
+
+      {warnings.length > 0 && (
+        <details className="note warn">
+          <summary>⚠ {warnings.length} part{warnings.length > 1 ? "s" : ""} incomplete</summary>
+          <ul>{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+        </details>
+      )}
+      <p className="note muted">Spot orders only, read live from the exchanges. Stop orders wait for their stop price.</p>
     </>
   );
 }

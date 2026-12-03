@@ -1,7 +1,8 @@
 /** Small shared presentational pieces. */
 import type { ReactNode } from "react";
-import { fmtPct, fmtUsd, type Kind } from "./summary";
-import type { Transaction } from "./types";
+import { filledPct } from "./orders";
+import { fmtAmount, fmtDate, fmtPct, fmtUsd, type Kind } from "./summary";
+import type { OpenOrder, Transaction } from "./types";
 
 export const TYPE_LABEL: Record<Kind, string> = {
   deposit: "↓ Deposit",
@@ -41,5 +42,39 @@ export function Tile({ label, children, sub }: { label: string; children: ReactN
       <div className="tile-value">{children}</div>
       {sub && <div className="muted tile-sub">{sub}</div>}
     </div>
+  );
+}
+
+const priceIn = (n: number | null, quote: string) => (n !== null ? `${fmtAmount(n)} ${quote}` : "—");
+
+/** Open spot orders, newest first. `empty` is the text of the row shown when there are none. */
+export function OrdersTable({ orders, loading = false, empty }: { orders: OpenOrder[]; loading?: boolean; empty: string }) {
+  return (
+    <table className="ops orders">
+      <thead>
+        <tr>
+          <th>Date (UTC)</th><th>Exchange</th><th>Pair</th><th>Side</th><th>Type</th>
+          <th>Price</th><th>Stop price</th><th>Amount</th><th>Filled</th>
+        </tr>
+      </thead>
+      <tbody>
+        {orders.map((o) => (
+          <tr key={o.id}>
+            <td>{fmtDate(o.timestamp)}</td>
+            <td className="upper">{o.exchange}</td>
+            <td>{o.symbol}</td>
+            <td><span className={`badge ${o.side}`}>{TYPE_LABEL[o.side]}</span></td>
+            <td>{o.type}{o.trigger && <span className="tag" title="Conditional order: placed when the stop price is reached">stop</span>}</td>
+            <td>{priceIn(o.price, o.quote)}</td>
+            <td>{priceIn(o.stop_price, o.quote)}</td>
+            <td>{fmtAmount(o.amount)} {o.coin}</td>
+            <td>{fmtAmount(o.filled)} <small className="muted">{fmtPct(filledPct(o))}</small></td>
+          </tr>
+        ))}
+        {orders.length === 0 && (
+          <tr><td colSpan={9} className="muted">{loading ? <><span className="spinner" /> Loading open orders…</> : empty}</td></tr>
+        )}
+      </tbody>
+    </table>
   );
 }

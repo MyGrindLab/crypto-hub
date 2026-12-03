@@ -29,10 +29,18 @@ Multi-user, read-only aggregator of Binance / OKX / Bybit account history, persi
   amounts go to `moved_in/moved_out` instead of `deposited/withdrawn`. Computed on read, so no stored state. Averages and P&L are derived in the frontend after merging exchanges.
 - `app/main.py`: `POST /api/auth/{register,login,logout}`, `GET /api/auth/config` (is sign-up open:
   `ALLOW_REGISTRATION`), `GET|DELETE /api/me` (delete needs the password; cascades everything), `GET|PUT|DELETE /api/keys[/{exchange}]` (PUT
-  checks the key with one balance call, then starts a sync), `GET|POST /api/sync`, `GET /api/dashboard`. Auth: `Bearer` token.
+  checks the key with one balance call, then starts a sync), `GET|POST /api/sync`, `GET /api/dashboard`, `GET /api/orders`. Auth: `Bearer` token.
   Failed logins / sign-ups are counted in `auth_attempts` (DB, so shared by API workers): 5 per username, 20 per IP per
   15 min; 5 sign-ups per IP per hour. Middleware adds `nosniff`, `DENY`, `no-store` headers. `APP_ENV=production` turns
   off `/docs` and requires `APP_SECRET`.
+- `app/orders.py`: `GET /api/orders[?refresh=1]` = live open **spot** orders, never stored, no sync lock. One thread per
+  configured exchange: `ensure_read_only()` then `exchanges.fetch_open_orders()` (Binance one symbol-less call; OKX regular +
+  algo `trigger` + `conditional,oco`; Bybit regular + `trigger`; algo failures become `warnings`; deduped by id;
+  `normalize_order()` drops non-spot symbols). Always 200: `{generated_at, exchanges: [{name, state: ok|error|not_configured,
+  error, warnings}] (all 3, fixed order), orders: [{id "<ex>:<id>", exchange, symbol, coin, quote, side, type, trigger,
+  price, stop_price, amount, filled, remaining, timestamp}]}` newest first. Overall `DEADLINE_S` (20 s; a slower exchange is
+  `error` "timed out"), per-request ccxt timeout 8 s, per-user cache `CACHE_TTL_S` (15 s; `clear_cache()` for tests), `refresh` ignored within
+  `REFRESH_MIN_S` (5 s) of the last fetch, one fetch per user at a time (others wait, then read the cache).
 - `app/cli.py`: `make import-keys USER_NAME=<u>` checks and copies keys from env (`ENV_CREDENTIALS`, loaded only into the
   `cli` tools container) into a user's account; `make prod-user USER_NAME=<u>` creates an account (asks the password).
 
