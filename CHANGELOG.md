@@ -7,12 +7,15 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 ## [Unreleased]
 
 ### Added
+- CI runs backend (ruff, pytest against PostgreSQL via uv) and frontend (typecheck, Vitest, build) checks on every push to a pull request, Dependabot's included
 - Portfolio dashboard across Binance, OKX and Bybit: holdings, USD value, average buy price and P&L per coin, with deposit/withdrawal/trade history (read-only API keys)
 - User accounts with their own encrypted, enforced read-only API keys (with a how-to per exchange) and portfolios; history is stored in PostgreSQL and synced incrementally in the background, with charts, statistics and a per-coin detail view
 - Transfers between your own exchanges are recognised (same on-chain tx id, or same coin and amount within hours) and shown as moves, not as money in or out
 - Background sync of every account every 5 minutes (`SYNC_INTERVAL_MINUTES`), in its own worker container
 - Production setup (`make prod-up`): nginx with security headers, non-root read-only containers, secrets from `.env.prod`, sign-up closable, admin `make prod-user`
 - Delete your account and everything stored for it from Settings
+- Change your password from Settings (signs out your other devices) ([#14](https://github.com/MyGrindLab/crypto-hub/pull/14))
+- Browser tab icon (favicon) ([#14](https://github.com/MyGrindLab/crypto-hub/pull/14))
 - CI builds the backend and frontend images on every merge to master, pushes them to GHCR and deploys them to the GrindLab cluster through Argo CD (https://crypto-hub.bison-luma.ts.net, tailnet only)
 <!-- - New capability, one line, with the PR and Jira key: `Health endpoint at /healthz ([#12](...), PROJ-123)` -->
 

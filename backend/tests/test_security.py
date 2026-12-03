@@ -130,6 +130,106 @@ def test_account_deletion_password_guesses_are_rate_limited(api):
     assert res.status_code == 429
 
 
+NEW_PASSWORD = "brand new pass"
+
+
+def change(api, headers, current=PASSWORD, new=NEW_PASSWORD):
+    body = {"current_password": current, "new_password": new}
+    return api.post("/api/me/password", json=body, headers=headers)
+
+
+def test_changing_the_password_switches_which_one_logs_in(api):
+    headers = signup(api)
+    res = change(api, headers)
+    assert res.status_code == 200 and res.json() == {"ok": True}
+    assert login(api, NEW_PASSWORD).status_code == 200
+    assert login(api, PASSWORD).status_code == 401
+
+
+def test_a_wrong_current_password_is_403_and_keeps_the_session(api):
+    headers = signup(api)
+    assert change(api, headers, current="not the one").status_code == 403
+    assert api.get("/api/me", headers=headers).status_code == 200
+    assert login(api).status_code == 200  # nothing changed
+
+
+def test_a_short_new_password_is_rejected(api):
+    headers = signup(api)
+    assert change(api, headers, new="short").status_code == 422
+    assert login(api).status_code == 200
+
+
+def test_an_empty_current_password_is_rejected(api):
+    headers = signup(api)
+    assert change(api, headers, current="").status_code == 422
+
+
+def test_the_same_new_password_is_400(api):
+    headers = signup(api)
+    assert change(api, headers, new=PASSWORD).status_code == 400
+    assert login(api).status_code == 200
+
+
+def test_changing_the_password_needs_a_session(api):
+    signup(api)
+    assert change(api, {}).status_code == 401
+    assert change(api, {"Authorization": "Bearer bogus"}).status_code == 401
+    assert login(api).status_code == 200
+
+
+def test_changing_the_password_signs_out_the_other_sessions_only(api):
+    first = signup(api)
+    token = login(api).json()["token"]
+    second = {"Authorization": f"Bearer {token}"}
+    assert change(api, first).status_code == 200
+    assert api.get("/api/me", headers=second).status_code == 401
+    assert api.get("/api/me", headers=first).status_code == 200
+    with db.SessionLocal() as s:
+        assert s.scalar(select(func.count()).select_from(AuthToken)) == 1
+
+
+def test_other_users_sessions_survive_a_password_change(api):
+    headers = signup(api)
+    bob = signup(api, "bob")
+    assert change(api, headers).status_code == 200
+    assert api.get("/api/me", headers=bob).status_code == 200
+
+
+def test_password_change_guesses_are_rate_limited(api):
+    headers = signup(api)
+    for _ in range(main.MAX_FAILURES_PER_USER):
+        assert change(api, headers, current="nope nope").status_code == 403
+    assert change(api, headers).status_code == 429  # even with the right password
+    assert login(api, PASSWORD).status_code == 429
+    with db.SessionLocal() as s:
+        stored = s.scalar(select(User.password_hash))
+    assert security.check_password(PASSWORD, stored)  # unchanged
+
+
+def test_a_password_change_clears_the_login_failures(api):
+    headers = signup(api)
+    for _ in range(main.MAX_FAILURES_PER_USER - 1):
+        login(api, "wrong password")
+    assert change(api, headers).status_code == 200
+    with db.SessionLocal() as s:
+        left = s.scalar(
+            select(func.count())
+            .select_from(db.AuthAttempt)
+            .where(db.AuthAttempt.key.like("login-user:%"))
+        )
+    assert left == 0
+    assert login(api, "wrong password").status_code == 401  # counting starts again
+
+
+def test_a_changed_password_is_what_account_deletion_checks(api):
+    headers = signup(api)
+    assert change(api, headers).status_code == 200
+    old = api.request("DELETE", "/api/me", json={"password": PASSWORD}, headers=headers)
+    assert old.status_code == 403
+    new = api.request("DELETE", "/api/me", json={"password": NEW_PASSWORD}, headers=headers)
+    assert new.status_code == 200
+
+
 def test_api_responses_carry_security_headers(api):
     res = api.get("/api/health")
     assert res.headers["cache-control"] == "no-store"
