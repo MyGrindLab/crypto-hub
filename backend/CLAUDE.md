@@ -33,11 +33,20 @@ Multi-user, read-only aggregator of Binance / OKX / Bybit account history, persi
   Failed logins / sign-ups are counted in `auth_attempts` (DB, so shared by API workers): 5 per username, 20 per IP per
   15 min; 5 sign-ups per IP per hour. Middleware adds `nosniff`, `DENY`, `no-store` headers. `APP_ENV=production` turns
   off `/docs` and requires `APP_SECRET`.
+- AI portfolio opinion (`app/ai.py` router, mounted at the end of `main.py`; `app/advisor.py` logic): each user stores
+  their own OpenAI key in `ai_keys` (Fernet like exchange keys; deliberately not an `ApiKey` row, which sync treats as an
+  exchange). `PUT /api/ai/key` checks it with `GET /models`. `advisor.build_summary()` ports `summary.ts` (`mergeByCoin`,
+  `portfolio`, `isDust`) into a whitelisted JSON (top 25 holdings, last 20 transactions, 4 significant figures, 12 KB cap,
+  tickers `^[A-Z0-9]{1,15}$`); `POST /api/ai/opinion` sends it inside `<portfolio_data>` (untrusted) to the Responses API
+  (`store: false`, `OPENAI_MODEL`). Limited to 1 per 20 s and 20 per hour per user via `auth_attempts`
+  (`ai-opinion:<id>`). OpenAI errors never map to 401 (the UI signs out on 401). Logs never hold the key, prompt or answer.
+  Tests swap `advisor._client` for an `httpx.MockTransport` client.
 - `app/cli.py`: `make import-keys USER_NAME=<u>` checks and copies keys from env (`ENV_CREDENTIALS`, loaded only into the
   `cli` tools container) into a user's account; `make prod-user USER_NAME=<u>` creates an account (asks the password).
 
 Env: `DATABASE_URL`, `DATA_DIR` (/data, holds `secret.key`), `APP_SECRET`, `APP_ENV`, `ALLOW_REGISTRATION` (true),
-`TOKEN_TTL_DAYS` (30), `HISTORY_DAYS` (1825), `SYNC_INTERVAL_MINUTES` (5), `SYNC_CONCURRENCY` (2).
+`TOKEN_TTL_DAYS` (30), `HISTORY_DAYS` (1825), `SYNC_INTERVAL_MINUTES` (5), `SYNC_CONCURRENCY` (2),
+`OPENAI_MODEL` (gpt-6.2-sol).
 Dependencies are pinned exactly in `requirements*.txt`: bump deliberately, then `make check`.
 Keys must be **read-only**.
 

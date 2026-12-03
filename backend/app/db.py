@@ -62,6 +62,21 @@ class ApiKey(Base):
     created_at: Mapped[int] = mapped_column(BigInteger, default=now_ms)
 
 
+class AiKey(Base):
+    """A user's own OpenAI API key (Fernet-encrypted), for the AI portfolio opinion.
+
+    Separate from ApiKey on purpose: sync and the dashboard treat every ApiKey row as an exchange.
+    """
+
+    __tablename__ = "ai_keys"
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    api_key: Mapped[str] = mapped_column(String)
+    key_hint: Mapped[str] = mapped_column(String)  # last 4 characters, shown in the UI
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now_ms)
+
+
 class Transaction(Base):
     """A deposit, withdrawal or spot trade. Kept forever; re-syncs update it in place by id."""
 

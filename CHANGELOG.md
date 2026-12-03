@@ -13,6 +13,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - Background sync of every account every 5 minutes (`SYNC_INTERVAL_MINUTES`), in its own worker container
 - Production setup (`make prod-up`): nginx with security headers, non-root read-only containers, secrets from `.env.prod`, sign-up closable, admin `make prod-user`
 - Delete your account and everything stored for it from Settings
+- Advisor tab: ask ChatGPT for an opinion on your portfolio and what to do to protect or grow it, with your own OpenAI key (stored encrypted)
 - CI builds the backend and frontend images on every merge to master, pushes them to GHCR and deploys them to the GrindLab cluster through Argo CD (https://mycryptohub.site)
 <!-- - New capability, one line, with the PR and Jira key: `Health endpoint at /healthz ([#12](...), PROJ-123)` -->
 

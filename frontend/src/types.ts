@@ -70,3 +70,23 @@ export interface KeyStatus {
   key_hint: string | null;
   needs_passphrase: boolean;
 }
+
+/** GET/PUT /api/ai/key. Timestamps are epoch ms, like the rest of the API. */
+export interface AiKeyStatus {
+  configured: boolean;
+  key_hint: string | null;
+  model: string;
+  created_at: number | null;
+  /** Only on PUT: whether the saved key may call `model`. */
+  model_available?: boolean;
+}
+
+/** POST /api/ai/opinion. */
+export interface AiOpinion {
+  answer_markdown: string;
+  model: string;
+  generated_at: number;
+  usage: { input_tokens: number; output_tokens: number } | null;
+  /** The model stopped at its output limit: the answer may end mid-sentence. */
+  truncated: boolean;
+}

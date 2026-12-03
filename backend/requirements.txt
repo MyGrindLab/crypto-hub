@@ -5,3 +5,4 @@ ccxt==4.5.64
 sqlalchemy==2.1.9
 cryptography==46.0.7
 psycopg[binary]==3.3.9
+httpx==0.29.0

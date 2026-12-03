@@ -5,6 +5,7 @@ x-backend-env: &backend-env
   DATABASE_URL: postgresql+psycopg://crypto_hub:crypto_hub@db:5432/crypto_hub  # dev only, not exposed
   DATA_DIR: /data             # holds secret.key, the key that encrypts stored API keys
   SYNC_INTERVAL_MINUTES: ${SYNC_INTERVAL_MINUTES:-5}
+  OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.2-sol}  # portfolio opinions; each user brings their own OpenAI key
 
 services:
   db:

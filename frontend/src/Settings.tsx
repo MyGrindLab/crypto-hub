@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
+import AiKeyCard from "./AiKeyCard";
 import { api, session } from "./api";
 import { fmtDate } from "./summary";
 import type { ExchangeStatus, KeyStatus } from "./types";
@@ -197,6 +198,7 @@ export default function Settings({ statuses, onChanged, onAccountDeleted }: {
           );
         })}
       </div>
+      <AiKeyCard />
       <DeleteAccount onDeleted={onAccountDeleted} />
     </section>
   );

@@ -295,3 +295,8 @@ def sync_status(user: CurrentUser) -> dict:
 @app.get("/api/dashboard")
 def dashboard(user: CurrentUser) -> dict:
     return build_dashboard(user.id, syncing=sync.is_syncing(user.id))
+
+
+from app import ai  # noqa: E402
+
+app.include_router(ai.router(current_user))

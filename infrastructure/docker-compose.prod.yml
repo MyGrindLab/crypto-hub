@@ -33,6 +33,7 @@ x-backend: &backend
     HISTORY_DAYS: ${HISTORY_DAYS:-1825}
     SYNC_INTERVAL_MINUTES: ${SYNC_INTERVAL_MINUTES:-5}
     SYNC_CONCURRENCY: ${SYNC_CONCURRENCY:-2}
+    OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.2-sol}
   depends_on:
     db:
       condition: service_healthy

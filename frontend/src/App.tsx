@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Advisor, { useAdvisor } from "./Advisor";
 import { Unauthorized, api, session } from "./api";
 import { BarChart, LineChart, type Series } from "./charts";
 import CoinPanel from "./CoinPanel";
@@ -12,7 +13,7 @@ import {
 import type { Dashboard } from "./types";
 import { Pnl, TYPE_LABEL, Tile, TxBadge } from "./ui";
 
-const TABS = ["overview", "holdings", "activity", "statistics", "settings"] as const;
+const TABS = ["overview", "holdings", "activity", "statistics", "advisor", "settings"] as const;
 type Tab = (typeof TABS)[number];
 const PAGE = 50;
 
@@ -51,6 +52,7 @@ function Home({ username, onLogout, onExpired }: { username: string; onLogout: (
   const [tab, setTab] = useState<Tab>(tabFromHash);
   const [exchange, setExchange] = useState("all");
   const [coin, setCoin] = useState<string | null>(null);
+  const advisor = useAdvisor(onExpired);
 
   const handle = useCallback((e: unknown) => {
     if (e instanceof Unauthorized) onExpired();
@@ -140,7 +142,7 @@ function Home({ username, onLogout, onExpired }: { username: string; onLogout: (
               )}
             </div>
           ))}
-          {tab !== "settings" && connected.length > 1 && (
+          {tab !== "settings" && tab !== "advisor" && connected.length > 1 && (
             <label className="exchange-filter">
               Exchange
               <select value={exchange} onChange={(e) => setExchange(e.target.value)}>
@@ -166,6 +168,7 @@ function Home({ username, onLogout, onExpired }: { username: string; onLogout: (
       {data && connected.length > 0 && tab === "holdings" && <Holdings holdings={holdings} onCoin={setCoin} />}
       {data && connected.length > 0 && tab === "activity" && <Activity txs={txs} coins={holdings.map((h) => h.coin)} />}
       {data && connected.length > 0 && tab === "statistics" && <Statistics txs={txs} />}
+      {data && connected.length > 0 && tab === "advisor" && <Advisor state={advisor} onExpired={onExpired} onSettings={() => go("settings")} />}
       {data && tab === "settings" && <Settings statuses={data.exchanges} onChanged={() => { setSyncing(true); load(); }} onAccountDeleted={onExpired} />}
       {!data && !error && <p className="muted">Loading…</p>}
 
