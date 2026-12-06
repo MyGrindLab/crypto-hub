@@ -25,7 +25,7 @@ export default function CoinPanel({ holding: h, data, onClose }: { holding: Hold
   );
 
   const refs = [];
-  if (h.avgBuy !== null) refs.push({ y: h.avgBuy, label: "Avg buy", cls: "avg" });
+  if (h.avgBuy !== null) refs.push({ y: h.avgBuy, label: "Avg cost", cls: "avg" });
   if (h.price !== null) refs.push({ y: h.price, label: "Now", cls: "now" });
 
   return (
@@ -42,7 +42,7 @@ export default function CoinPanel({ holding: h, data, onClose }: { holding: Hold
             {h.earn > 0 && <div className="muted">{fmtAmount(h.earn)} in Earn</div>}</div>
           <div className="tile"><div className="muted">Value</div><div className="tile-value">{fmtUsd(h.value)}</div>
             <div className="muted">{fmtPct(h.share)} of portfolio</div></div>
-          <div className="tile"><div className="muted">Avg buy</div><div className="tile-value">{fmtUsd(h.avgBuy)}</div></div>
+          <div className="tile"><div className="muted">Avg cost</div><div className="tile-value">{fmtUsd(h.avgBuy)}</div></div>
           <div className="tile"><div className="muted">Unrealized</div><div className="tile-value"><Pnl value={h.unrealized} pct={h.unrealizedPct} /></div></div>
           <div className="tile"><div className="muted">Realized</div><div className="tile-value"><Pnl value={h.realized} /></div></div>
         </div>
@@ -60,10 +60,10 @@ export default function CoinPanel({ holding: h, data, onClose }: { holding: Hold
           <div>
             <h3>By exchange</h3>
             <table>
-              <thead><tr><th>Exchange</th><th>Balance</th><th>Avg buy</th><th>Trades</th></tr></thead>
+              <thead><tr><th>Exchange</th><th>Balance</th><th title="Sales on this exchange, against the coin's average cost at the time">Realized</th><th>Trades</th></tr></thead>
               <tbody>
                 {perExchange.map((x) => (
-                  <tr key={x.exchange}><td className="upper">{x.exchange}</td><td>{fmtAmount(x.balance)}</td><td>{fmtUsd(x.avgBuy)}</td><td>{x.trades || "—"}</td></tr>
+                  <tr key={x.exchange}><td className="upper">{x.exchange}</td><td>{fmtAmount(x.balance)}</td><td><Pnl value={x.realized} /></td><td>{x.trades || "—"}</td></tr>
                 ))}
               </tbody>
             </table>

@@ -125,7 +125,7 @@ def check_key(name: str, ex) -> None:
 
 def _fee(item: dict) -> tuple[float | None, str | None]:
     fee = item.get("fee") or {}
-    return fee.get("cost"), fee.get("currency")
+    return fee.get("cost"), canonical(fee.get("currency"))
 
 
 def normalize_transfer(exchange: str, kind: str, t: dict) -> dict | None:
@@ -303,6 +303,39 @@ def usd_prices(ex: ccxt.Exchange) -> dict[str, float]:
         if quote == "USDT" and ticker.get("last") and base not in COIN_ALIASES:
             prices[base] = float(ticker["last"])
     return prices
+
+
+def day_start(ms: int) -> int:
+    return ms - ms % DAY_MS
+
+
+OHLCV_PAGE = 300  # candles per request: within every exchange's limit (OKX serves 300)
+
+
+def daily_closes(ex: ccxt.Exchange, coin: str, first: int, last: int) -> dict[int, float] | None:
+    """USD close of each UTC day in [first, last] from public <coin>/USDT daily candles, keyed by
+    the day's start (ms). A renamed coin is looked up under its old ticker too. None if this
+    exchange lists no such market."""
+    markets = ex.load_markets()
+    symbol = next(
+        (s for c in (coin, *OLD_TICKERS.get(coin, [])) if (s := f"{c}/USDT") in markets), None
+    )
+    if symbol is None:
+        return None
+    out: dict[int, float] = {}
+    since = day_start(first)
+    while since <= last:
+        rows = ex.fetch_ohlcv(symbol, "1d", since=since, limit=OHLCV_PAGE)
+        rows = [r for r in rows if r[0] >= since]
+        if not rows:
+            # Nothing from here on (e.g. before the coin was listed): skip ahead one page.
+            since += OHLCV_PAGE * DAY_MS
+            continue
+        for ts, _open, _high, _low, close, *_ in rows:
+            if ts <= last and close:
+                out[day_start(ts)] = float(close)
+        since = day_start(rows[-1][0]) + DAY_MS
+    return out
 
 
 def collect(

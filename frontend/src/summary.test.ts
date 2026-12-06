@@ -7,7 +7,8 @@ import type { SummaryRow, Transaction } from "./types";
 
 const row = (exchange: string, coin: string, over: Partial<SummaryRow> = {}): SummaryRow => ({
   exchange, coin, balance: 0, earn: 0, deposited: 0, withdrawn: 0, bought: 0, sold: 0,
-  buy_usd: 0, buy_usd_qty: 0, sell_usd: 0, sell_usd_qty: 0, trades: 0, moved_in: 0, moved_out: 0, ...over,
+  buy_usd: 0, buy_usd_qty: 0, sell_usd: 0, sell_usd_qty: 0, trades: 0, moved_in: 0, moved_out: 0,
+  realized_usd: 0, realized_qty: 0, avg_cost: null, ...over,
 });
 
 const tx = (exchange: string, coin: string, type: Transaction["type"]): Transaction => ({
@@ -31,11 +32,12 @@ describe("mergeByCoin", () => {
 });
 
 describe("portfolio", () => {
-  // Bought 2 BTC for $20k (avg $10k), sold 1 for $15k, hold 1; BTC now $30k.
+  // Bought 2 BTC for $20k (avg $10k), sold 1 for $15k (+$5k realized, from the backend ledger), hold 1; BTC now $30k.
   const btc = row("all", "BTC", {
     balance: 1, bought: 2, sold: 1, buy_usd: 20000, buy_usd_qty: 2, sell_usd: 15000, sell_usd_qty: 1, trades: 3,
+    avg_cost: 10000, realized_usd: 5000, realized_qty: 1,
   });
-  const usdt = row("all", "USDT", { balance: 500, buy_usd: 999, buy_usd_qty: 1 });
+  const usdt = row("all", "USDT", { balance: 500, buy_usd: 999, buy_usd_qty: 1, avg_cost: 1, realized_usd: 3, realized_qty: 1 });
   const { holdings, totals } = portfolio([usdt, btc], { BTC: 30000, USDT: 1 }, ["USDT"]);
   const h = holdings.find((x) => x.coin === "BTC")!;
 
@@ -48,7 +50,7 @@ describe("portfolio", () => {
   });
 
   it("totals and shares; stablecoins carry no P&L", () => {
-    expect(totals).toEqual({ value: 30500, invested: 20000, unrealized: 20000, realized: 5000 });
+    expect(totals).toEqual({ value: 30500, invested: 20000, cost: 10000, unrealized: 20000, realized: 5000 });
     expect(holdings.map((x) => x.coin)).toEqual(["BTC", "USDT"]); // by value
     expect(h.share).toBeCloseTo(30000 / 30500);
     expect(holdings[1].avgBuy).toBeNull();
@@ -59,6 +61,20 @@ describe("portfolio", () => {
     expect([only.value, only.avgBuy, only.unrealized, only.realized]).toEqual([null, null, null, null]);
     expect(isDust(only)).toBe(true);
     expect(isDust(h)).toBe(false);
+  });
+
+  it("takes cost and realized P&L from the ledger, summed across exchanges", () => {
+    const rows = [
+      row("okx", "SOL", { balance: 2, avg_cost: 104, realized_usd: 100, realized_qty: 1, trades: 2 }),
+      row("bybit", "SOL", { balance: 1, avg_cost: 104, realized_usd: 82, realized_qty: 1.2, trades: 1 }),
+      // Sold only coins of unknown cost: no realized P&L rather than $0.
+      row("okx", "ETH", { balance: 1, sold: 1, sell_usd: 3000, sell_usd_qty: 1, trades: 1 }),
+    ];
+    const { holdings: hs } = portfolio(mergeByCoin(rows, "all"), { SOL: 100, ETH: 3000 }, []);
+    const sol = hs.find((x) => x.coin === "SOL")!;
+    expect([sol.avgBuy, sol.realized, sol.realized_qty]).toEqual([104, 182, 2.2]);
+    expect(sol.unrealized).toBeCloseTo(-12);
+    expect(hs.find((x) => x.coin === "ETH")!.realized).toBeNull();
   });
 });
 

@@ -13,7 +13,8 @@ const tx = (over: Partial<Transaction>): Transaction => ({
 
 const row = (exchange: string, coin: string, over: Partial<SummaryRow> = {}): SummaryRow => ({
   exchange, coin, balance: 0, earn: 0, deposited: 0, withdrawn: 0, bought: 0, sold: 0,
-  buy_usd: 0, buy_usd_qty: 0, sell_usd: 0, sell_usd_qty: 0, trades: 0, moved_in: 0, moved_out: 0, ...over,
+  buy_usd: 0, buy_usd_qty: 0, sell_usd: 0, sell_usd_qty: 0, trades: 0, moved_in: 0, moved_out: 0,
+  realized_usd: 0, realized_qty: 0, avg_cost: null, ...over,
 });
 
 describe("monthlyFlows", () => {
@@ -48,9 +49,9 @@ it("splits value by exchange", () => {
 
 it("ranks gainers and losers apart", () => {
   const rows = [
-    row("all", "UP", { balance: 1, buy_usd: 10, buy_usd_qty: 1 }), // +100%
-    row("all", "DOWN", { balance: 1, buy_usd: 40, buy_usd_qty: 1 }), // -50%
-    row("all", "DUST", { balance: 0.001, buy_usd: 1, buy_usd_qty: 1 }), // worth < $1: skipped
+    row("all", "UP", { balance: 1, avg_cost: 10 }), // +100%
+    row("all", "DOWN", { balance: 1, avg_cost: 40 }), // -50%
+    row("all", "DUST", { balance: 0.001, avg_cost: 1 }), // worth < $1: skipped
   ];
   const { holdings } = portfolio(rows, { UP: 20, DOWN: 20, DUST: 20 }, []);
   const m = movers(holdings);

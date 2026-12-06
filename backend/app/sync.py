@@ -14,8 +14,8 @@ from contextlib import contextmanager
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 
-from app import db, exchanges, security
-from app.db import ApiKey, Balance, Price, Snapshot, SyncState, Transaction
+from app import dashboard, db, exchanges, security
+from app.db import ApiKey, Balance, Price, PriceHistory, Snapshot, SyncState, Transaction
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +28,8 @@ HISTORY_PARTS = {"deposits", "withdrawals", "trades"}  # if one failed, history 
 SNAPSHOT_EVERY_MS = 3600 * 1000
 # Postgres advisory lock (namespace, user_id): one sync per user across the API and the worker.
 LOCK_NAMESPACE = 7301
+# A day no exchange had a price for is asked again after this long: an exchange connected since may.
+GAP_RETRY_MS = 7 * exchanges.DAY_MS
 
 _running: set[int] = set()
 _again: set[int] = set()  # users whose keys changed during a running sync
@@ -205,6 +207,11 @@ def _sync_user(user_id: int, clients: dict | None, now: int | None) -> None:
                     st.full_scan_at = now
             s.merge(st)
 
+    try:
+        fill_price_history(user_id, clients, now)
+    except Exception:  # P&L falls back to today's prices; never fail the sync over it
+        log.exception("price history failed for user %s", user_id)
+
     with db.SessionLocal() as s, s.begin():
         value = portfolio_value(s, user_id)
         last = s.scalars(
@@ -217,6 +224,92 @@ def _sync_user(user_id: int, clients: dict | None, now: int | None) -> None:
             last.timestamp, last.value_usd = now, value  # same hour: move the point
         else:
             s.add(Snapshot(user_id=user_id, timestamp=now, value_usd=value))
+
+
+def needed_prices(transactions) -> dict[str, set[int]]:
+    """coin -> UTC days whose USD price the cost-basis ledger (dashboard.py) needs: the quote of a
+    non-USD trade, a fee paid in a third coin, and the coin of a deposit."""
+    need: dict[str, set[int]] = {}
+
+    def add(coin, ts):
+        if coin and ts and coin not in exchanges.USD_COINS:
+            need.setdefault(coin, set()).add(exchanges.day_start(ts))
+
+    for t in transactions:
+        if t.status not in dashboard.COUNTED_STATUSES:
+            continue
+        if t.type == "deposit":
+            add(t.coin, t.timestamp)
+        elif t.type in ("buy", "sell"):
+            add(t.quote, t.timestamp)
+            fee_coin = exchanges.canonical(t.fee_coin)
+            if t.fee and fee_coin not in (t.coin, t.quote):
+                add(fee_coin, t.timestamp)
+    return need
+
+
+def fill_price_history(user_id: int, clients: dict, now: int) -> None:
+    """Fetch the daily prices this user's history needs and the shared table lacks. Today is left
+    out: its candle is not closed (the current price stands in). Days no exchange has a candle for
+    are stored as NULL, and asked again only after GAP_RETRY_MS, not on every sync."""
+    today = exchanges.day_start(now)
+    with db.SessionLocal() as s:
+        txs = s.scalars(select(Transaction).where(Transaction.user_id == user_id)).all()
+        need = needed_prices(txs)
+        missing: dict[str, set[int]] = {}
+        for coin, days in need.items():
+            days = {d for d in days if d < today}
+            have = set(
+                s.scalars(
+                    select(PriceHistory.day).where(
+                        PriceHistory.coin == coin,
+                        PriceHistory.day.in_(days),
+                        PriceHistory.price.is_not(None)
+                        | (PriceHistory.checked_at > now - GAP_RETRY_MS),
+                    )
+                )
+            )
+            if days - have:
+                missing[coin] = days - have
+    for coin, days in missing.items():
+        closes: dict[int, float] = {}
+        left = set(days)
+        listed = failed = False
+        for name in exchanges.EXCHANGES:  # fixed order; a later exchange fills the earlier's gaps
+            if name not in clients or not left:
+                continue
+            try:
+                got = exchanges.daily_closes(clients[name], coin, min(left), max(left))
+            except Exception as exc:
+                log.warning("%s daily prices for %s failed: %s", name, coin, exc)
+                failed = True
+                continue
+            if got is None:
+                continue
+            listed = True
+            for d, p in got.items():
+                closes.setdefault(d, p)
+            left -= set(got)
+        # A day is only recorded as having no price once every exchange was asked without an error.
+        gaps = left if listed and not failed else set()
+        rows = [
+            {"coin": coin, "day": d, "price": p, "checked_at": now}
+            for d, p in closes.items()
+            if d < today
+        ]
+        rows += [{"coin": coin, "day": d, "price": None, "checked_at": now} for d in gaps]
+        if not rows:
+            continue  # nothing learned (not listed, or every exchange failed): try again next sync
+        stmt = insert(PriceHistory).values(rows)
+        with db.SessionLocal() as s, s.begin():
+            # Shared table, so users' syncs can race: a known price is never replaced by a gap.
+            s.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=[PriceHistory.coin, PriceHistory.day],
+                    set_={"price": stmt.excluded.price, "checked_at": stmt.excluded.checked_at},
+                    where=PriceHistory.price.is_(None),
+                )
+            )
 
 
 def is_syncing(user_id: int) -> bool:

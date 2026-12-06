@@ -189,7 +189,7 @@ function Overview({ data, holdings, totals, exchange, onCoin }: {
   const maxShare = Math.max(shown[0]?.share ?? 0, other / (totals.value || 1)) || 1; // bars scale to the largest
   const split = exchangeSplit(data.summary, data.prices);
   const { best, worst } = movers(holdings);
-  const pnlPct = totals.invested > 0 ? totals.unrealized / totals.invested : null;
+  const pnlPct = totals.cost > 0 ? totals.unrealized / totals.cost : null;
   const [range, setRange] = useState<Range>({ ...ALL_TIME, preset: "30d" });
   const points = useMemo(() => {
     const b = rangeBounds(range);
@@ -202,7 +202,7 @@ function Overview({ data, holdings, totals, exchange, onCoin }: {
       <section className="tiles">
         <Tile label="Portfolio value" sub={`${top.length} coins`}>{fmtUsd(totals.value)}</Tile>
         <Tile label="Spent on buys">{fmtUsd(totals.invested)}</Tile>
-        <Tile label="Unrealized P&L" sub={pnlPct !== null ? `${fmtPct(pnlPct, true)} of spent` : undefined}><Pnl value={totals.unrealized} /></Tile>
+        <Tile label="Unrealized P&L" sub={pnlPct !== null ? `${fmtPct(pnlPct, true)} on cost` : undefined}><Pnl value={totals.unrealized} /></Tile>
         <Tile label="Realized P&L"><Pnl value={totals.realized} /></Tile>
       </section>
 
@@ -302,9 +302,9 @@ const COLUMNS: { key: SortKey | null; label: string; title?: string }[] = [
   { key: "price", label: "Price" },
   { key: "value", label: "Value" },
   { key: null, label: "Share" },
-  { key: "avgBuy", label: "Avg buy", title: "Average price paid across your buys (USD)" },
-  { key: "unrealizedPct", label: "Unrealized P&L", title: "(price − avg buy) × balance" },
-  { key: "realized", label: "Realized P&L", title: "(avg sell − avg buy) × amount sold" },
+  { key: "avgBuy", label: "Avg cost", title: "Average cost of the coins you hold now (USD): buys and outside deposits, in time order" },
+  { key: "unrealizedPct", label: "Unrealized P&L", title: "(price − avg cost) × balance" },
+  { key: "realized", label: "Realized P&L", title: "Each sale against the average cost at the time of the sale, after fees" },
   { key: null, label: "Bought / Sold" },
   { key: "trades", label: "Trades" },
 ];
@@ -366,8 +366,10 @@ function Holdings({ holdings, onCoin }: { holdings: Holding[]; onCoin: (coin: st
         </table>
       </div>
       <p className="note muted">
-        Click a coin for its trades chart and history. P&amp;L uses your average buy price; trades quoted in BTC/ETH/EUR
-        are converted at today's price. Balances include Earn (flexible, locked, on-chain).
+        Click a coin for its trades chart and history. P&amp;L uses average cost in time order: each sale counts against
+        what the coins cost up to then, after fees. Trades quoted in BTC/ETH/EUR, fees in other coins and deposits from
+        outside are valued at that day's USD price; moves between your exchanges keep their cost. Coins of unknown cost
+        add no realized P&amp;L. Balances include Earn (flexible, locked, on-chain).
       </p>
     </>
   );

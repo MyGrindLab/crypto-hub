@@ -1,8 +1,9 @@
 import ccxt
+from sqlalchemy import select
 
 from app import db, exchanges, sync
 from app.dashboard import build_dashboard
-from app.db import User
+from app.db import PriceHistory, User
 
 NOW = 1_700_000_000_000
 DAY = exchanges.DAY_MS
@@ -22,7 +23,9 @@ class FakeExchange:
         fail_earn=None,
         main_wallet=None,
         writable=False,
+        candles=None,
     ):
+        self._candles = candles or {}  # symbol -> {day start ms: close}
         self._writable = writable
         self._trades = trades or []
         self._fail_earn = fail_earn
@@ -110,6 +113,11 @@ class FakeExchange:
         }
         return self._range("withdrawals", [withdrawal], since, params)
 
+    def fetch_ohlcv(self, symbol, timeframe="1d", since=None, limit=None):
+        self.calls.append(("ohlcv", symbol, since))
+        days = sorted(d for d in self._candles.get(symbol, {}) if d >= since)[:limit]
+        return [[d, 0, 0, 0, self._candles[symbol][d], 0] for d in days]
+
     def fetch_my_trades(self, symbol=None, since=None, limit=None, params=None):
         if self._fail_trades:
             raise self._fail_trades
@@ -164,12 +172,68 @@ def test_summary_totals():
     assert "SOL" not in data["prices"]  # tickers without a last price are ignored
 
 
-def test_non_usd_quote_is_valued_at_todays_price():
+def test_non_usd_quote_is_valued_at_the_price_of_its_day():
+    eth_btc = {**BUY, "id": "t3", "symbol": "ETH/BTC", "amount": 2, "price": 0.05, "cost": 0.1}
+    day = exchanges.day_start(T)
+    candles = {"BTC/USDT": {day - DAY: 900.0, day: 1000.0}}
+    data = run({"okx": FakeExchange([eth_btc], candles=candles)})
+    eth = by_coin(data["summary"], "okx")["ETH"]
+    assert eth["buy_usd"] == 100  # 0.1 BTC x 1000 USD that day, not today's 2000
+    assert next(t for t in data["transactions"] if t["coin"] == "ETH")["cost_usd"] == 100
+
+
+def test_non_usd_quote_falls_back_to_todays_price_without_history():
     eth_btc = {**BUY, "id": "t3", "symbol": "ETH/BTC", "amount": 2, "price": 0.05, "cost": 0.1}
     data = run({"okx": FakeExchange([eth_btc])})
-    eth = by_coin(data["summary"], "okx")["ETH"]
-    assert eth["buy_usd"] == 200  # 0.1 BTC x 2000 USD
-    assert data["transactions"][1]["cost_usd"] == 200
+    assert by_coin(data["summary"], "okx")["ETH"]["buy_usd"] == 200  # 0.1 BTC x 2000 USD
+
+
+def test_price_history_is_fetched_once_and_shared():
+    day = exchanges.day_start(T)
+    eth_btc = {**BUY, "id": "t3", "symbol": "ETH/BTC", "amount": 2, "price": 0.05, "cost": 0.1}
+    ex = FakeExchange([eth_btc], candles={"BTC/USDT": {day: 1000.0}})
+    user = new_user()
+    sync.sync_user(user, {"okx": ex}, NOW)
+    with db.SessionLocal() as s:
+        stored = {(h.coin, h.day): h.price for h in s.scalars(select(PriceHistory))}
+    assert stored[("BTC", day)] == 1000.0  # the trade's quote
+    assert ("USDT", day) not in stored  # USD coins are never fetched
+    first = [c for c in ex.calls if c[0] == "ohlcv"]
+    assert first and all(c[1] == "BTC/USDT" for c in first)
+    ex.calls.clear()
+    sync.sync_user(new_user("bob"), {"okx": ex}, NOW)  # another user, same days
+    assert not [c for c in ex.calls if c[0] == "ohlcv"]
+
+
+def test_days_without_a_candle_are_remembered_and_today_is_skipped():
+    ex = FakeExchange(deposits=[
+        {"id": "d1", "currency": "ETH", "amount": 1, "status": "ok", "timestamp": T},
+        {"id": "d2", "currency": "ETH", "amount": 1, "status": "ok", "timestamp": NOW - 1},
+    ])  # fmt: skip
+    user = new_user()
+    sync.sync_user(user, {"okx": ex}, NOW)
+    with db.SessionLocal() as s:
+        stored = {(h.coin, h.day): h.price for h in s.scalars(select(PriceHistory))}
+    assert stored == {("ETH", exchanges.day_start(T)): None}
+    ex.calls.clear()
+    sync.sync_user(user, {"okx": ex}, NOW)
+    assert not [c for c in ex.calls if c[0] == "ohlcv"]
+    # A week later it is asked again, and an exchange connected since can fill it.
+    later = NOW + sync.GAP_RETRY_MS + 1
+    ex._candles = {"ETH/USDT": {exchanges.day_start(T): 7.0}}
+    sync.sync_user(user, {"okx": ex}, later)
+    with db.SessionLocal() as s:
+        assert s.get(PriceHistory, ("ETH", exchanges.day_start(T))).price == 7.0
+
+
+def test_daily_closes_pages_and_uses_the_old_ticker_of_a_renamed_coin(monkeypatch):
+    monkeypatch.setattr(exchanges, "OHLCV_PAGE", 2)
+    day = exchanges.day_start(T)
+    ex = FakeExchange(candles={"TON/USDT": {day + i * DAY: float(i) for i in range(5)}})
+    ex.markets = {"TON/USDT": {}}
+    closes = exchanges.daily_closes(ex, "GRAM", day + 1, day + 3 * DAY)
+    assert closes == {day + DAY: 1.0, day + 2 * DAY: 2.0, day + 3 * DAY: 3.0}
+    assert exchanges.daily_closes(ex, "XYZ", day, day) is None
 
 
 def test_a_failing_part_is_a_warning_not_an_exchange_error():
@@ -287,3 +351,40 @@ def test_renamed_coin_history_and_balance_show_under_the_new_ticker():
     )  # found via TON/USDT though only GRAM held
     assert data["prices"]["GRAM"] == 1.0  # not the old TON price
     assert data["transactions"][1]["coin"] == "GRAM"
+
+
+def test_a_fee_in_the_old_ticker_counts_as_paid_in_the_coin():
+    ton = {**BUY, "id": "t9", "symbol": "TON/USDT", "amount": 10, "price": 2, "cost": 20,
+           "fee": {"cost": 0.01, "currency": "TON"}}  # fmt: skip
+    data = run({"okx": FakeExchange([ton])})
+    gram = by_coin(data["summary"], "okx")["GRAM"]
+    assert next(t for t in data["transactions"] if t["coin"] == "GRAM")["fee_coin"] == "GRAM"
+    assert round(gram["avg_cost"], 9) == round(20 / 9.99, 9)  # fee shrank the amount, no USD added
+
+
+def test_a_later_exchange_fills_days_the_first_has_no_candle_for():
+    day = exchanges.day_start(T)
+    deposits = [
+        {"id": "d1", "currency": "ETH", "amount": 1, "status": "ok", "timestamp": T - 5 * DAY},
+        {"id": "d2", "currency": "ETH", "amount": 1, "status": "ok", "timestamp": T},
+    ]
+    late = FakeExchange(deposits=deposits, candles={"ETH/USDT": {day: 20.0}})  # listed later
+    early = FakeExchange(deposits=[], candles={"ETH/USDT": {day - 5 * DAY: 10.0, day: 21.0}})
+    sync.sync_user(new_user(), {"binance": late, "okx": early}, NOW)
+    with db.SessionLocal() as s:
+        stored = {h.day: h.price for h in s.scalars(select(PriceHistory))}
+    assert stored == {day - 5 * DAY: 10.0, day: 20.0}  # the first exchange's price wins
+
+
+def test_no_gap_is_recorded_while_an_exchange_fails():
+    deposits = [{"id": "d1", "currency": "ETH", "amount": 1, "status": "ok", "timestamp": T}]
+    first = FakeExchange(deposits=deposits)  # lists ETH/USDT but has no candle
+    broken = FakeExchange(deposits=[])
+
+    def fail(*args, **kwargs):
+        raise ccxt.NetworkError("down")
+
+    broken.fetch_ohlcv = fail
+    sync.sync_user(new_user(), {"binance": first, "okx": broken}, NOW)
+    with db.SessionLocal() as s:
+        assert not s.scalars(select(PriceHistory)).all()  # asked again next sync

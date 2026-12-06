@@ -14,7 +14,7 @@ tabs are `#hash` based, charts are hand-written SVG.
 - Dates are shown in the viewer's time zone (`fmtDate`, `fmtLocalTime`, chart axes); time filters use `RangeFilter` (`src/ui.tsx`):
   presets or a custom `datetime-local` from/to, turned into `[from, to)` epoch bounds by `rangeBounds()`.
 - `src/summary.ts`: `kind()` (a transfer with a `counterpart` is a `move` between the user's exchanges, not a deposit/withdrawal),
-  merge rows across exchanges, average-cost P&L, filters, formatting. `src/stats.ts`: monthly flows,
+  merge rows across exchanges, P&L from the backend's time-ordered cost ledger (`avg_cost`, `realized_usd`), filters, formatting. `src/stats.ts`: monthly flows,
   movers, activity stats, coin trade points, sorting. Both pure and tested (`*.test.ts`).
 - `src/types.ts`: the API contract; keep in sync with `backend/app/dashboard.py` + `main.py`.
 
