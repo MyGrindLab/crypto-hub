@@ -34,10 +34,10 @@ Project JQL — every skill scopes searches with this, never the bare project:
 ## Confluence
 | key | value | notes |
 |-----|-------|-------|
-| Space key | `<SPACE>` | shared by several repos |
-| Project root page | `<page id or URL>` | everything `/docs-update` writes lives **under** this page |
-| Title prefix | `<App Base>` | page titles are unique per space, so every managed page is `"<prefix> — <Title>"` |
-| Description doc | `<page id or URL \| none>` | the human-owned project description — read, never overwritten |
+| Space key | `GrindLab` | shared by several repos |
+| Project root page | `4325411` (https://grindlab.atlassian.net/wiki/spaces/GrindLab/pages/4325411) | everything `/docs-update` writes lives **under** this page |
+| Title prefix | `Crypto Hub` | page titles are unique per space, so every managed page is `"<prefix> — <Title>"` |
+| Description doc | `none` | the human-owned project description — read, never overwritten |
 
 ## Production
 | key | value | notes |
