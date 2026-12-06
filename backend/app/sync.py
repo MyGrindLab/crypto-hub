@@ -267,20 +267,30 @@ def fill_price_history(user_id: int, clients: dict, now: int) -> None:
             if days - have:
                 missing[coin] = days - have
     for coin, days in missing.items():
-        closes = None
-        for name in exchanges.EXCHANGES:  # fixed order: the first exchange listing the coin wins
-            if name in clients:
-                try:
-                    closes = exchanges.daily_closes(clients[name], coin, min(days), max(days))
-                except Exception as exc:
-                    log.warning("%s daily prices for %s failed: %s", name, coin, exc)
-                    continue
-                if closes is not None:
-                    break
-        if closes is None:
-            continue  # no exchange lists it (or every one failed): try again next sync
+        closes: dict[int, float] = {}
+        left = set(days)
+        listed = failed = False
+        for name in exchanges.EXCHANGES:  # fixed order; a later exchange fills the earlier's gaps
+            if name not in clients or not left:
+                continue
+            try:
+                got = exchanges.daily_closes(clients[name], coin, min(left), max(left))
+            except Exception as exc:
+                log.warning("%s daily prices for %s failed: %s", name, coin, exc)
+                failed = True
+                continue
+            if got is None:
+                continue
+            listed = True
+            for d, p in got.items():
+                closes.setdefault(d, p)
+            left -= set(got)
+        # A day is only recorded as having no price once every exchange was asked without an error.
+        gaps = left if listed and not failed else set()
         rows = [{"coin": coin, "day": d, "price": p} for d, p in closes.items() if d < today]
-        rows += [{"coin": coin, "day": d, "price": None} for d in days if d not in closes]
+        rows += [{"coin": coin, "day": d, "price": None} for d in gaps]
+        if not rows:
+            continue  # nothing learned (not listed, or every exchange failed): try again next sync
         stmt = insert(PriceHistory).values(rows)
         with db.SessionLocal() as s, s.begin():
             # Shared table, so users' syncs can race: a known price is never replaced by a gap.

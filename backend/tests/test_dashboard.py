@@ -354,3 +354,31 @@ def test_a_fee_in_the_old_ticker_counts_as_paid_in_the_coin():
     gram = by_coin(data["summary"], "okx")["GRAM"]
     assert next(t for t in data["transactions"] if t["coin"] == "GRAM")["fee_coin"] == "GRAM"
     assert round(gram["avg_cost"], 9) == round(20 / 9.99, 9)  # fee shrank the amount, no USD added
+
+
+def test_a_later_exchange_fills_days_the_first_has_no_candle_for():
+    day = exchanges.day_start(T)
+    deposits = [
+        {"id": "d1", "currency": "ETH", "amount": 1, "status": "ok", "timestamp": T - 5 * DAY},
+        {"id": "d2", "currency": "ETH", "amount": 1, "status": "ok", "timestamp": T},
+    ]
+    late = FakeExchange(deposits=deposits, candles={"ETH/USDT": {day: 20.0}})  # listed later
+    early = FakeExchange(deposits=[], candles={"ETH/USDT": {day - 5 * DAY: 10.0, day: 21.0}})
+    sync.sync_user(new_user(), {"binance": late, "okx": early}, NOW)
+    with db.SessionLocal() as s:
+        stored = {h.day: h.price for h in s.scalars(select(PriceHistory))}
+    assert stored == {day - 5 * DAY: 10.0, day: 20.0}  # the first exchange's price wins
+
+
+def test_no_gap_is_recorded_while_an_exchange_fails():
+    deposits = [{"id": "d1", "currency": "ETH", "amount": 1, "status": "ok", "timestamp": T}]
+    first = FakeExchange(deposits=deposits)  # lists ETH/USDT but has no candle
+    broken = FakeExchange(deposits=[])
+
+    def fail(*args, **kwargs):
+        raise ccxt.NetworkError("down")
+
+    broken.fetch_ohlcv = fail
+    sync.sync_user(new_user(), {"binance": first, "okx": broken}, NOW)
+    with db.SessionLocal() as s:
+        assert not s.scalars(select(PriceHistory)).all()  # asked again next sync

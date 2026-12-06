@@ -14,7 +14,8 @@ Multi-user, read-only aggregator of Binance / OKX / Bybit account history, persi
   between daily full scans (`FULL_SCAN_MS`) only coins whose balance moved or were transferred. A failing exchange keeps its
   last good data. `start_sync()` = background thread per user (a call during a running sync queues one more run); `scheduler()` re-syncs everyone every `SYNC_INTERVAL_MINUTES`.
   After storing, `fill_price_history()` fetches the daily prices the user's history needs (`needed_prices()`: quotes of non-USD trades,
-  fees in third coins, deposited coins) from public `<coin>/USDT` daily candles (`exchanges.daily_closes`); today is never stored.
+  fees in third coins, deposited coins) from public `<coin>/USDT` daily candles (`exchanges.daily_closes`), exchange by exchange until every day has a price;
+  a day is stored as NULL only if every exchange was asked without an error; today is never stored.
   A failure there is logged, never fails the sync.
 - `app/exchanges.py`: ccxt clients (`make_client`, spot by default; ccxt's Bybit default is futures), fetching,
   normalization to one transaction shape (`deposit | withdrawal | buy | sell`). Long history is walked in per-exchange
