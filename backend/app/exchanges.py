@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import time
 
 import ccxt
@@ -39,7 +40,14 @@ OLD_TICKERS = {
 }
 
 
+# After a swap, OKX renames the old coin's instruments to <NEW>OFF<date + n>: TON-USDT orders now
+# read GRAMOFF2026061601-USDT. That is the old coin, so it folds under the new ticker.
+OKX_SWAPPED = re.compile(r"^([A-Z0-9]+?)OFF\d{8,}$")
+
+
 def canonical(coin: str | None) -> str | None:
+    if coin and (m := OKX_SWAPPED.match(coin)):
+        coin = m.group(1)
     return COIN_ALIASES.get(coin, coin)
 
 
@@ -231,6 +239,43 @@ def _binance_trades(ex: ccxt.Exchange, coins: set[str]) -> list[dict]:
     return trades
 
 
+OKX_ORDERS_PAGE = 100  # OKX's maximum
+
+
+def _okx_orders(ex: ccxt.Exchange) -> list[dict]:
+    """OKX spot trades, one per order, from the order archive: it reaches back months further than
+    fills (fetch_my_trades only serves the last 90 days), so it is read in full on every sync and
+    older trades are picked up even after the first sync. Returned ccxt-trade shaped."""
+    trades, after = [], None
+    while True:
+        params = {"instType": "SPOT", "limit": str(OKX_ORDERS_PAGE)}
+        if after:
+            params["after"] = after
+        page = ex.private_get_trade_orders_history_archive(params).get("data") or []
+        for o in page:
+            size = float(o.get("accFillSz") or 0)
+            if size <= 0:  # canceled before any fill
+                continue
+            price = float(o.get("avgPx") or 0) or None
+            fee = abs(float(o["fee"])) if o.get("fee") not in (None, "") else None
+            base, quote = o["instId"].split("-")[:2]
+            trades.append(
+                {
+                    "id": f"ord:{o['ordId']}",
+                    "symbol": f"{base}/{quote}",
+                    "side": o["side"],
+                    "amount": size,
+                    "price": price,
+                    "cost": size * price if price else None,
+                    "timestamp": int(o.get("fillTime") or o.get("uTime") or o["cTime"]),
+                    "fee": {"cost": fee, "currency": o.get("feeCcy")} if fee else None,
+                }
+            )
+        if len(page) < OKX_ORDERS_PAGE:
+            return trades
+        after = page[-1]["ordId"]
+
+
 def _balances(ex: ccxt.Exchange, warnings: list[str]) -> dict[str, float]:
     totals: dict[str, float] = {}
     for i, params in enumerate(({}, *EXTRA_BALANCE_ACCOUNTS)):
@@ -398,6 +443,8 @@ def collect(
             coins = changed | {canonical(c) for c in transferred}
         trades = attempt("trades", [], _binance_trades, ex, coins)
         trades = [t for t in trades if (t.get("timestamp") or 0) >= since]
+    elif name == "okx":
+        trades = attempt("trades", [], _okx_orders, ex)
     else:
         trades = attempt(
             "trades", [], fetch_history, name, "trades", ex.fetch_my_trades, since, now

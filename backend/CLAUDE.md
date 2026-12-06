@@ -20,7 +20,9 @@ Multi-user, read-only aggregator of Binance / OKX / Bybit account history, persi
   A failure there is logged, never fails the sync.
 - `app/exchanges.py`: ccxt clients (`make_client`, spot by default; ccxt's Bybit default is futures), fetching,
   normalization to one transaction shape (`deposit | withdrawal | buy | sell`). Long history is walked in per-exchange
-  time windows (`WINDOW_DAYS`, `MAX_DAYS`): Binance transfers 90d, Bybit transfers 30d / trades 7d (max 2y). Unlisted
+  time windows (`WINDOW_DAYS`, `MAX_DAYS`): Binance transfers 90d, Bybit transfers 30d / trades 7d (max 2y). OKX trades
+  come one per order from the order archive (`_okx_orders`, read in full every sync: fills only cover 90 days); OKX's
+  renamed swapped instruments (`GRAMOFF2026061601`) fold under the new ticker in `canonical()`. Unlisted
   calls (OKX) page backwards from now. Balances = main + funding wallets + Earn (`EARN`; Binance `LD<coin>` mirrors
   dropped). Prices: public `<coin>/USDT` tickers. Only the balance call is fatal; other failures become `warnings`.
 - Read-only is enforced and fails closed: `exchanges.write_permissions()` asks each exchange (Binance `apiRestrictions`:

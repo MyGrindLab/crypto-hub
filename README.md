@@ -20,7 +20,7 @@ file: delete the values from it afterwards.
   The first sync of an exchange loads `HISTORY_DAYS` (default 1825 = 5 years, ~1 min); later syncs only fetch what is
   new (~20 s). The `worker` container syncs every user every `SYNC_INTERVAL_MINUTES` (default 15), and **Sync now**
   syncs at once; a Postgres lock keeps one sync per user at a time. History stays even after an exchange stops
-  serving it (OKX trades older than 90 days).
+  serving it.
 - Only **read-only** keys are accepted: the exchange is asked for the key's permissions when it is saved and on every
   sync, and a key is refused unless the exchange positively says it is read-only. Settings has an ⓘ guide per exchange.
 - API keys are stored encrypted (Fernet). The encryption key is `APP_SECRET`, or generated once into the data volume.
@@ -33,7 +33,7 @@ file: delete the values from it afterwards.
 - Balances include Earn (Binance Simple Earn, OKX Simple/On-chain Earn, Bybit Flexible/On-chain; Bybit's key needs the Earn read permission).
 - Renamed coins are merged under the new ticker (`COIN_ALIASES` in `backend/app/exchanges.py`, e.g. TON → GRAM).
 - Limits: spot trades only (no futures or convert). Exchanges cap how far back their APIs go:
-  Bybit trades 2 years, OKX trades 90 days. Coins bought earlier (or received via Convert, card purchase or Earn rewards) show no average buy price.
+  Bybit trades 2 years; OKX trades come from its order archive, which reaches back further than its 90-day trade list. Coins bought earlier (or received via Convert, card purchase or Earn rewards) show no average buy price.
   Binance trades are found per pair, for coins you hold or have moved, against USDT/USDC/FDUSD/BTC/ETH/BNB/EUR.
 - P&L uses the average-cost method in USD; trades quoted in BTC/ETH/EUR are converted at today's price.
 

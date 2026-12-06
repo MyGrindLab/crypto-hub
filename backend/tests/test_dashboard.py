@@ -3,7 +3,7 @@ from sqlalchemy import select
 
 from app import db, exchanges, sync
 from app.dashboard import build_dashboard
-from app.db import PriceHistory, User
+from app.db import PriceHistory, Transaction, User
 
 NOW = 1_700_000_000_000
 DAY = exchanges.DAY_MS
@@ -117,6 +117,30 @@ class FakeExchange:
         self.calls.append(("ohlcv", symbol, since))
         days = sorted(d for d in self._candles.get(symbol, {}) if d >= since)[:limit]
         return [[d, 0, 0, 0, self._candles[symbol][d], 0] for d in days]
+
+    def private_get_trade_orders_history_archive(self, params):
+        """OKX's order archive, one order per fake trade, newest first, paged with `after`."""
+        if self._fail_trades:
+            raise self._fail_trades
+        self.calls.append(("orders", params.get("after"), None))
+        orders = [
+            {
+                "ordId": t["id"],
+                "instId": t["symbol"].replace("/", "-"),
+                "side": t["side"],
+                "accFillSz": str(t["amount"]),
+                "avgPx": str(t.get("price") or ""),
+                "fee": str(-t["fee"]["cost"]) if t.get("fee") else "",
+                "feeCcy": t["fee"]["currency"] if t.get("fee") else "",
+                "fillTime": str(t["timestamp"]),
+                "cTime": str(t["timestamp"]),
+            }
+            for t in sorted(self._trades, key=lambda t: t["id"], reverse=True)
+            if ":" not in t["symbol"]  # instType=SPOT
+        ]
+        if params.get("after"):
+            orders = [o for o in orders if o["ordId"] < params["after"]]
+        return {"data": orders[: int(params["limit"])]}
 
     def fetch_my_trades(self, symbol=None, since=None, limit=None, params=None):
         if self._fail_trades:
@@ -388,3 +412,44 @@ def test_no_gap_is_recorded_while_an_exchange_fails():
     sync.sync_user(new_user(), {"binance": first, "okx": broken}, NOW)
     with db.SessionLocal() as s:
         assert not s.scalars(select(PriceHistory)).all()  # asked again next sync
+
+
+def test_okx_trades_come_from_the_order_archive_in_full(monkeypatch):
+    monkeypatch.setattr(exchanges, "OKX_ORDERS_PAGE", 2)
+    old = NOW - 300 * DAY  # long past the 90 days OKX serves fills for
+    orders = [
+        {**BUY, "id": "o1", "timestamp": old},
+        {**BUY, "id": "o2", "symbol": "ETH/USDT", "amount": 2, "price": 100, "cost": 200,
+         "timestamp": old + 1, "fee": {"cost": 0.002, "currency": "ETH"}},
+        {**BUY, "id": "o3", "symbol": "GRAMOFF2026061601/USDT", "amount": 159.7444, "price": 1.252,
+         "cost": 200, "timestamp": old + 2, "fee": {"cost": 0.1277, "currency": "GRAM"}},
+    ]  # fmt: skip
+    ex = FakeExchange(orders)
+    user = new_user()
+    with db.SessionLocal() as s, s.begin():  # stored per fill by the old code: replaced
+        s.add(Transaction(user_id=user, id="okx:trade:f1", exchange="okx", type="buy", coin="BTC",
+                          amount=0.6, status="ok", timestamp=old))  # fmt: skip
+    sync.sync_user(user, {"okx": ex}, NOW)
+    sync.sync_user(user, {"okx": ex}, NOW + DAY)  # incremental: the archive is still read whole
+    data = build_dashboard(user)
+    trades = {t["id"]: t for t in data["transactions"] if t["type"] == "buy"}
+    assert set(trades) == {"okx:trade:ord:o1", "okx:trade:ord:o2", "okx:trade:ord:o3"}
+    assert trades["okx:trade:ord:o2"]["fee"] == 0.002  # OKX reports fees negative
+    gram = by_coin(data["summary"], "okx")["GRAM"]  # OKX's renamed TON instrument
+    assert gram["bought"] == 159.7444 and round(gram["buy_usd"], 6) == round(159.7444 * 1.252, 6)
+    assert [c for c in ex.calls if c[0] == "orders"][1][1] == "o2"  # paged with `after`
+
+
+def test_okx_order_archive_failure_keeps_stored_trades():
+    user = new_user()
+    sync.sync_user(user, {"okx": FakeExchange([BUY])}, NOW)
+    sync.sync_user(
+        user, {"okx": FakeExchange([BUY], fail_trades=ccxt.ExchangeError("x"))}, NOW + DAY
+    )
+    assert by_coin(build_dashboard(user)["summary"], "okx")["BTC"]["bought"] == 0.6
+
+
+def test_swapped_okx_instrument_folds_under_the_new_ticker():
+    assert exchanges.canonical("GRAMOFF2026061601") == "GRAM"
+    assert exchanges.canonical("TON") == "GRAM"
+    assert exchanges.canonical("OFFICIAL") == "OFFICIAL"  # not the <coin>OFF<date> shape
