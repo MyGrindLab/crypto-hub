@@ -6,7 +6,7 @@ from collections import defaultdict
 from sqlalchemy import select
 
 from app import db, exchanges
-from app.db import TX_FIELDS, ApiKey, Balance, Price, Snapshot, SyncState, Transaction
+from app.db import TX_FIELDS, ApiKey, Balance, Price, PriceHistory, Snapshot, SyncState, Transaction
 
 log = logging.getLogger(__name__)
 
@@ -21,8 +21,8 @@ DEAD_STATUSES = {"failed", "canceled"}
 ARRIVAL_MS = 12 * 3600 * 1000
 CLOCK_SKEW_MS = 10 * 60 * 1000
 AMOUNT_TOLERANCE = 0.002  # relative
-# Additive per-(exchange, coin) fields. Prices, averages and P&L are derived from these in the UI,
-# after rows are merged across exchanges.
+# Additive per-(exchange, coin) fields, merged across exchanges in the UI. Realized P&L comes from
+# the cost ledger below; `avg_cost` (not additive) is the same on every row of a coin.
 FIELDS = (
     "balance",
     "earn",
@@ -37,7 +37,35 @@ FIELDS = (
     "trades",
     "moved_in",
     "moved_out",
+    "realized_usd",  # profit of the sells on this exchange, against the cost at the time
+    "realized_qty",  # amount sold with a known cost (realized_usd covers this much)
 )
+DUST = 1e-12
+# Same-millisecond records: what comes in is counted before what goes out.
+INFLOW_FIRST = {"deposit": 0, "buy": 0, "withdrawal": 1, "sell": 1}
+
+
+class Rates:
+    """USD price of a coin on a given day: the daily close from `price_history`; within the last
+    two days (candle not closed or not fetched yet) the current price; else None."""
+
+    def __init__(
+        self, history: dict[tuple[str, int], float | None], prices: dict[str, float], now: int
+    ):
+        self.history, self.prices, self.now = history, prices, now
+
+    def at(self, coin: str | None, ts: int | None) -> float | None:
+        if coin is None:
+            return None
+        if coin in exchanges.USD_COINS:
+            return 1.0
+        if ts is not None:
+            price = self.history.get((coin, exchanges.day_start(ts)))
+            if price:
+                return price
+            if self.now - ts < 2 * exchanges.DAY_MS:
+                return self.prices.get(coin)
+        return None
 
 
 def _txid(tx: dict) -> str:
@@ -93,23 +121,91 @@ def match_transfers(transactions: list[dict]) -> int:
     return pairs
 
 
-def usd_value(tx: dict, prices: dict[str, float]) -> float | None:
-    """USD value of a trade. Non-USD quotes (BTC, EUR, ...) use today's price: an approximation."""
+def usd_value(tx: dict, rates: Rates) -> float | None:
+    """USD value of a trade. A non-USD quote (BTC, EUR, ...) is converted at its price on the
+    trade's day; only if that day's price is unknown, at today's (an approximation)."""
     if tx["cost"] is None:
         return None
-    if tx["quote"] in exchanges.USD_COINS:
-        return float(tx["cost"])
-    rate = prices.get(tx["quote"])
+    rate = rates.at(tx["quote"], tx["timestamp"]) or rates.prices.get(tx["quote"])
     return float(tx["cost"]) * rate if rate else None
+
+
+def fee_usd(tx: dict, rates: Rates) -> float:
+    """USD value of a trade fee paid in the quote or a third coin (BNB). A fee paid in the traded
+    coin is not money: it shrinks the amount instead (see `cost_ledger`)."""
+    fee, coin = tx["fee"], tx["fee_coin"]
+    if not fee or coin is None or coin == tx["coin"]:
+        return 0.0
+    rate = rates.at(coin, tx["timestamp"]) or rates.prices.get(coin)
+    return fee * rate if rate else 0.0
+
+
+def cost_ledger(
+    transactions: list[dict], rates: Rates
+) -> tuple[dict[str, float | None], dict[tuple[str, str], list[float]]]:
+    """Average cost per coin, walked in time order across all of the user's exchanges.
+
+    A buy adds its USD cost (+ fee); a deposit from outside adds its amount at that day's price;
+    a sell books (proceeds - fee) - average cost x amount, then removes the coins at average cost,
+    as does a withdrawal to outside. Moves between the user's own exchanges change nothing. Coins
+    whose cost is unknown (no USD value, no price for the day) never enter, so a sell of more than
+    the known position only books P&L on the known part.
+
+    Returns (coin -> average cost of what is held now, or None) and
+    ((exchange, coin) -> [realized USD, amount it covers]) for the sells on each exchange.
+    """
+    by_coin: dict[str, list[dict]] = defaultdict(list)
+    for tx in transactions:
+        if (
+            tx["status"] in COUNTED_STATUSES
+            and tx["type"] in COLUMN
+            and tx["timestamp"] is not None
+            and not tx.get("counterpart")
+        ):
+            by_coin[tx["coin"]].append(tx)
+
+    avg: dict[str, float | None] = {}
+    realized: dict[tuple[str, str], list[float]] = defaultdict(lambda: [0.0, 0.0])
+    for coin, txs in by_coin.items():
+        qty = cost = 0.0
+        for tx in sorted(txs, key=lambda t: (t["timestamp"], INFLOW_FIRST[t["type"]])):
+            amount, kind = tx["amount"], tx["type"]
+            base_fee = tx["fee"] if tx["fee"] and tx["fee_coin"] == coin else 0.0
+            if kind == "buy":
+                if tx["cost_usd"] is None:
+                    continue
+                qty += amount - base_fee
+                cost += tx["cost_usd"] + fee_usd(tx, rates)
+            elif kind == "deposit":
+                price = rates.at(coin, tx["timestamp"])
+                if price is None:
+                    continue
+                qty += amount
+                cost += amount * price
+            else:
+                unit = cost / qty if qty > 0 else 0.0
+                known = min(amount, qty)
+                if kind == "sell" and tx["cost_usd"] is not None and known > 0:
+                    proceeds = (tx["cost_usd"] - fee_usd(tx, rates)) * known / amount
+                    r = realized[(tx["exchange"], coin)]
+                    r[0] += proceeds - unit * known
+                    r[1] += known
+                out = min(qty, amount + base_fee)
+                qty -= out
+                cost -= unit * out
+            if qty <= DUST:
+                qty = cost = 0.0
+        avg[coin] = cost / qty if qty > 0 else None
+    return avg, realized
 
 
 def summarize(
     transactions: list[dict],
     balances: dict[str, dict[str, float]],
     earn: dict[str, dict[str, float]],
-    prices: dict[str, float],
+    rates: Rates,
 ) -> list[dict]:
-    """One row per (exchange, coin) of additive totals."""
+    """One row per (exchange, coin) of additive totals, plus the coin's average cost."""
     rows: dict[tuple[str, str], dict] = defaultdict(dict)
 
     def row(exchange: str, coin: str) -> dict:
@@ -138,6 +234,13 @@ def summarize(
         for coin, amount in coins.items():
             row(exchange, coin)["earn"] = amount  # already included in balance
 
+    avg, realized = cost_ledger(transactions, rates)
+    for (exchange, coin), (usd, qty) in realized.items():
+        r = row(exchange, coin)
+        r["realized_usd"], r["realized_qty"] = usd, qty
+    for r in rows.values():
+        r["avg_cost"] = avg.get(r["coin"])
+
     return sorted(rows.values(), key=lambda r: (r["coin"], r["exchange"]))
 
 
@@ -162,6 +265,13 @@ def build_dashboard(user_id: int, syncing: bool = False) -> dict:
             .order_by(Transaction.timestamp.desc())
         )
         transactions = [{f: getattr(t, f) for f in TX_FIELDS} for t in rows]
+        for t in transactions:  # rows stored before fees were mapped to a renamed coin's new ticker
+            t["fee_coin"] = exchanges.canonical(t["fee_coin"])
+        coins = {c for t in transactions for c in (t["coin"], t["quote"], t["fee_coin"]) if c}
+        history = {
+            (h.coin, h.day): h.price
+            for h in s.scalars(select(PriceHistory).where(PriceHistory.coin.in_(coins)))
+        }
         snapshots = [
             {"timestamp": p.timestamp, "value": p.value_usd}
             for p in s.scalars(
@@ -189,8 +299,9 @@ def build_dashboard(user_id: int, syncing: bool = False) -> dict:
             )
 
     prices.update(dict.fromkeys(exchanges.USD_COINS, 1.0))
+    rates = Rates(history, prices, db.now_ms())
     for tx in transactions:
-        tx["cost_usd"] = usd_value(tx, prices) if tx["type"] in ("buy", "sell") else None
+        tx["cost_usd"] = usd_value(tx, rates) if tx["type"] in ("buy", "sell") else None
     match_transfers(transactions)
     return {
         "generated_at": db.now_ms(),
@@ -198,7 +309,7 @@ def build_dashboard(user_id: int, syncing: bool = False) -> dict:
         "exchanges": status,
         "prices": prices,
         "usd_coins": sorted(exchanges.USD_COINS),
-        "summary": summarize(transactions, balances, earn, prices),
+        "summary": summarize(transactions, balances, earn, rates),
         "transactions": transactions,
         "snapshots": snapshots,
     }

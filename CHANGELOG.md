@@ -28,4 +28,5 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - A key saved while another exchange was still syncing now gets its own sync instead of waiting for the hourly one
 - A removed exchange no longer reappears if a sync was running; deposits/withdrawals without an id no longer overwrite each other; production refuses to start with a malformed `APP_SECRET`
 - The frontend now builds and tests on x86-64 (CI and the cluster), not only on ARM: the lockfile lists the native build tools for every platform
+- Realized and unrealized P&L now follow your trades in time order: a sale is measured against what the coins cost up to then (a later buy no longer changes it), after fees; trades quoted in BTC/ETH/EUR, fees in other coins and deposits from outside are valued at that day's price instead of today's
 <!-- - The bug as the user experienced it, not the patch: `Login no longer crashes on an empty email ([#13](...), PROJ-124)` -->

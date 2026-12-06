@@ -3,7 +3,8 @@ import type { SummaryRow, Transaction, TxType } from "./types";
 const ADDITIVE = [
   "balance", "earn", "deposited", "withdrawn", "bought", "sold",
   "buy_usd", "buy_usd_qty", "sell_usd", "sell_usd_qty", "trades", "moved_in", "moved_out",
-] as const;
+  "realized_usd", "realized_qty",
+] as const; // avg_cost is per coin (the same on every exchange's row), so it is kept as is
 
 /** What an operation is for filtering and counting: a matched transfer is a "move" between exchanges. */
 export type Kind = TxType | "move";
@@ -26,23 +27,26 @@ export interface Holding extends SummaryRow {
   price: number | null;
   value: number | null;
   share: number | null; // of total portfolio value
+  /** Average cost of what is held now (buys and outside deposits, in time order; from the backend). */
   avgBuy: number | null;
   avgSell: number | null;
-  /** (price − avg buy) × balance: profit/loss on what you still hold. */
+  /** (price − avg cost) × balance: profit/loss on what you still hold. */
   unrealized: number | null;
   unrealizedPct: number | null;
-  /** sell proceeds − avg buy × sold amount: profit/loss already taken. */
+  /** Each sale's proceeds − the average cost at the time of that sale, after fees: profit/loss already taken. */
   realized: number | null;
 }
 
 export interface Totals {
   value: number;
   invested: number;
+  /** What the coins held now cost (avg cost × balance, where known): the base of unrealized %. */
+  cost: number;
   unrealized: number;
   realized: number;
 }
 
-/** Holdings with value and P&L (average-cost method), sorted by value. */
+/** Holdings with value and P&L (average-cost method, computed in time order by the backend), sorted by value. */
 export function portfolio(
   rows: SummaryRow[],
   prices: Record<string, number>,
@@ -53,11 +57,11 @@ export function portfolio(
     const isCash = cash.has(r.coin);
     const price = prices[r.coin] ?? null;
     const value = price !== null ? r.balance * price : null;
-    const avgBuy = !isCash && r.buy_usd_qty > 0 ? r.buy_usd / r.buy_usd_qty : null;
+    const avgBuy = !isCash ? r.avg_cost : null;
     const avgSell = !isCash && r.sell_usd_qty > 0 ? r.sell_usd / r.sell_usd_qty : null;
     const unrealized =
       avgBuy !== null && price !== null && r.balance > 0 ? (price - avgBuy) * r.balance : null;
-    const realized = avgBuy !== null && avgSell !== null ? (avgSell - avgBuy) * r.sell_usd_qty : null;
+    const realized = !isCash && r.realized_qty > 0 ? r.realized_usd : null;
     return {
       ...r, isCash, price, value, share: null, avgBuy, avgSell, unrealized, realized,
       unrealizedPct: avgBuy !== null && price !== null ? price / avgBuy - 1 : null,
@@ -68,6 +72,7 @@ export function portfolio(
   const totals: Totals = {
     value: sum((h) => h.value),
     invested: sum((h) => (h.isCash ? 0 : h.buy_usd)),
+    cost: sum((h) => (h.unrealized !== null ? h.avgBuy! * h.balance : 0)),
     unrealized: sum((h) => h.unrealized),
     realized: sum((h) => h.realized),
   };

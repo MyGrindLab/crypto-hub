@@ -3,8 +3,8 @@
 Multi-user, read-only aggregator of Binance / OKX / Bybit account history, persisted in a database.
 
 - `app/db.py`: models + `configure()` (`DATABASE_URL`, PostgreSQL via psycopg 3; tables are created on start, no
-  migration tool). Millisecond timestamps are `BIGINT` (they overflow `INTEGER`). Every user-owned table has `user_id`; **every query must filter on it**. `prices` is
-  shared (public market data) and written with `ON CONFLICT` upserts, since syncs of different users can race. Adding a column to an existing table needs a manual migration (`create_all` won't).
+  migration tool). Millisecond timestamps are `BIGINT` (they overflow `INTEGER`). Every user-owned table has `user_id`; **every query must filter on it**. `prices` and
+  `price_history` (daily USD close per coin; NULL = no candle that day, not asked again) are shared (public market data) and written with `ON CONFLICT` upserts, since syncs of different users can race. Adding a column to an existing table needs a manual migration (`create_all` won't).
 - `app/security.py`: scrypt passwords (`scrypt$N$salt$hash`, N=2^17; old 3-part hashes upgraded on login; unknown users
   cost a hash too), login tokens (only their sha256 is stored, expire after `TOKEN_TTL_DAYS`), Fernet encryption of API
   keys (`APP_SECRET`, required in production; else a key generated once into `$DATA_DIR/secret.key`).
@@ -13,6 +13,9 @@ Multi-user, read-only aggregator of Binance / OKX / Bybit account history, persi
   `history_until` only advances when deposits, withdrawals and trades all succeeded. Binance trades are searched per pair:
   between daily full scans (`FULL_SCAN_MS`) only coins whose balance moved or were transferred. A failing exchange keeps its
   last good data. `start_sync()` = background thread per user (a call during a running sync queues one more run); `scheduler()` re-syncs everyone every `SYNC_INTERVAL_MINUTES`.
+  After storing, `fill_price_history()` fetches the daily prices the user's history needs (`needed_prices()`: quotes of non-USD trades,
+  fees in third coins, deposited coins) from public `<coin>/USDT` daily candles (`exchanges.daily_closes`); today is never stored.
+  A failure there is logged, never fails the sync.
 - `app/exchanges.py`: ccxt clients (`make_client`, spot by default; ccxt's Bybit default is futures), fetching,
   normalization to one transaction shape (`deposit | withdrawal | buy | sell`). Long history is walked in per-exchange
   time windows (`WINDOW_DAYS`, `MAX_DAYS`): Binance transfers 90d, Bybit transfers 30d / trades 7d (max 2y). Unlisted
@@ -26,7 +29,12 @@ Multi-user, read-only aggregator of Binance / OKX / Bybit account history, persi
 - `app/dashboard.py`: one user's payload from the DB: per-(exchange, coin) additive totals, transactions with `cost_usd`,
   value `snapshots`. `match_transfers()` pairs a withdrawal with a deposit on another of the user's exchanges (same txid,
   else same coin, amount within fee + 0.2%, arriving within 12h; closest first) and sets `counterpart` on both; matched
-  amounts go to `moved_in/moved_out` instead of `deposited/withdrawn`. Computed on read, so no stored state. Averages and P&L are derived in the frontend after merging exchanges.
+  amounts go to `moved_in/moved_out` instead of `deposited/withdrawn`. Computed on read, so no stored state.
+  `cost_ledger()` walks each coin's history in time order across all exchanges (moves ignored): buys add USD cost + fee, outside
+  deposits enter at their day's price, sells book `realized_usd`/`realized_qty` on their exchange's row against the running
+  average cost, withdrawals remove coins at average cost; coins of unknown cost never enter. `avg_cost` (per coin, same on every
+  row) is what the current holding cost. `Rates`: day close from `price_history`, else the current price within 2 days; a
+  non-USD quote with no day price falls back to today's. Unrealized P&L is derived in the frontend after merging exchanges.
 - `app/main.py`: `POST /api/auth/{register,login,logout}`, `GET /api/auth/config` (is sign-up open:
   `ALLOW_REGISTRATION`), `GET|DELETE /api/me` (delete needs the password; cascades everything), `POST /api/me/password` (current password, same limits; 403 if wrong; signs out other sessions), `GET|PUT|DELETE /api/keys[/{exchange}]` (PUT
   checks the key with one balance call, then starts a sync), `GET|POST /api/sync`, `GET /api/dashboard`. Auth: `Bearer` token.

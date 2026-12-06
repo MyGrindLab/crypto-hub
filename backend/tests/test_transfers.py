@@ -1,7 +1,7 @@
 import threading
 
 from app import sync
-from app.dashboard import match_transfers, summarize
+from app.dashboard import Rates, match_transfers, summarize
 
 HOUR = 3600 * 1000
 T = 1_750_000_000_000
@@ -62,7 +62,7 @@ def test_moves_are_kept_out_of_deposited_and_withdrawn():
         tx("okx", "deposit", 30, T + 9 * 24 * HOUR),  # from outside
     ]
     match_transfers(txs)
-    rows = {r["exchange"]: r for r in summarize(txs, {}, {}, {})}
+    rows = {r["exchange"]: r for r in summarize(txs, {}, {}, Rates({}, {}, 0))}
     assert (rows["binance"]["withdrawn"], rows["binance"]["moved_out"]) == (0, 100)
     assert (rows["okx"]["deposited"], rows["okx"]["moved_in"]) == (30, 100)
 

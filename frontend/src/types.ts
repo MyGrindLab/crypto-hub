@@ -37,6 +37,11 @@ export interface SummaryRow {
   trades: number;
   moved_in: number; // deposits matched to a withdrawal on another of the user's exchanges
   moved_out: number;
+  /** Profit of this exchange's sells, each against the coin's average cost at the time (after fees). */
+  realized_usd: number;
+  realized_qty: number; // amount sold whose cost is known: realized_usd covers this much
+  /** Average cost (USD) of the coin held now, across all exchanges, in time order; not additive. */
+  avg_cost: number | null;
 }
 
 export interface ExchangeStatus {
