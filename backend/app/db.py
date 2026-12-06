@@ -118,12 +118,14 @@ class Price(Base):
 class PriceHistory(Base):
     """Daily USD close per coin (<coin>/USDT candles): public market data, shared by every user.
     Values trades quoted in other coins, fees and deposits at the price of their day. A NULL price
-    records a day the exchanges had no candle for, so it is not asked for again."""
+    records a day the exchanges had no candle for; it is asked again once `checked_at` is older than
+    sync.GAP_RETRY_MS (an exchange connected later may have it)."""
 
     __tablename__ = "price_history"
     coin: Mapped[str] = mapped_column(String, primary_key=True)
     day: Mapped[int] = mapped_column(BigInteger, primary_key=True)  # UTC midnight, ms
     price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    checked_at: Mapped[int] = mapped_column(BigInteger, default=now_ms)
 
 
 class SyncState(Base):

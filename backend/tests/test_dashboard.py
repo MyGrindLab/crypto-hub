@@ -218,6 +218,12 @@ def test_days_without_a_candle_are_remembered_and_today_is_skipped():
     ex.calls.clear()
     sync.sync_user(user, {"okx": ex}, NOW)
     assert not [c for c in ex.calls if c[0] == "ohlcv"]
+    # A week later it is asked again, and an exchange connected since can fill it.
+    later = NOW + sync.GAP_RETRY_MS + 1
+    ex._candles = {"ETH/USDT": {exchanges.day_start(T): 7.0}}
+    sync.sync_user(user, {"okx": ex}, later)
+    with db.SessionLocal() as s:
+        assert s.get(PriceHistory, ("ETH", exchanges.day_start(T))).price == 7.0
 
 
 def test_daily_closes_pages_and_uses_the_old_ticker_of_a_renamed_coin(monkeypatch):

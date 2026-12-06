@@ -28,6 +28,8 @@ HISTORY_PARTS = {"deposits", "withdrawals", "trades"}  # if one failed, history 
 SNAPSHOT_EVERY_MS = 3600 * 1000
 # Postgres advisory lock (namespace, user_id): one sync per user across the API and the worker.
 LOCK_NAMESPACE = 7301
+# A day no exchange had a price for is asked again after this long: an exchange connected since may.
+GAP_RETRY_MS = 7 * exchanges.DAY_MS
 
 _running: set[int] = set()
 _again: set[int] = set()  # users whose keys changed during a running sync
@@ -249,7 +251,7 @@ def needed_prices(transactions) -> dict[str, set[int]]:
 def fill_price_history(user_id: int, clients: dict, now: int) -> None:
     """Fetch the daily prices this user's history needs and the shared table lacks. Today is left
     out: its candle is not closed (the current price stands in). Days no exchange has a candle for
-    are stored as NULL, so they are not asked for again on every sync."""
+    are stored as NULL, and asked again only after GAP_RETRY_MS, not on every sync."""
     today = exchanges.day_start(now)
     with db.SessionLocal() as s:
         txs = s.scalars(select(Transaction).where(Transaction.user_id == user_id)).all()
@@ -260,7 +262,10 @@ def fill_price_history(user_id: int, clients: dict, now: int) -> None:
             have = set(
                 s.scalars(
                     select(PriceHistory.day).where(
-                        PriceHistory.coin == coin, PriceHistory.day.in_(days)
+                        PriceHistory.coin == coin,
+                        PriceHistory.day.in_(days),
+                        PriceHistory.price.is_not(None)
+                        | (PriceHistory.checked_at > now - GAP_RETRY_MS),
                     )
                 )
             )
@@ -287,8 +292,12 @@ def fill_price_history(user_id: int, clients: dict, now: int) -> None:
             left -= set(got)
         # A day is only recorded as having no price once every exchange was asked without an error.
         gaps = left if listed and not failed else set()
-        rows = [{"coin": coin, "day": d, "price": p} for d, p in closes.items() if d < today]
-        rows += [{"coin": coin, "day": d, "price": None} for d in gaps]
+        rows = [
+            {"coin": coin, "day": d, "price": p, "checked_at": now}
+            for d, p in closes.items()
+            if d < today
+        ]
+        rows += [{"coin": coin, "day": d, "price": None, "checked_at": now} for d in gaps]
         if not rows:
             continue  # nothing learned (not listed, or every exchange failed): try again next sync
         stmt = insert(PriceHistory).values(rows)
@@ -297,7 +306,7 @@ def fill_price_history(user_id: int, clients: dict, now: int) -> None:
             s.execute(
                 stmt.on_conflict_do_update(
                     index_elements=[PriceHistory.coin, PriceHistory.day],
-                    set_={"price": stmt.excluded.price},
+                    set_={"price": stmt.excluded.price, "checked_at": stmt.excluded.checked_at},
                     where=PriceHistory.price.is_(None),
                 )
             )
