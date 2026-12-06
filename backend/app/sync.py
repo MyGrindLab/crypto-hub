@@ -3,7 +3,7 @@
 The first sync of an exchange walks the whole history (HISTORY_DAYS); later ones fetch from where
 the last complete sync ended, minus an overlap, or from the oldest still-pending transfer, so late
 status changes (pending -> ok) are picked up. Records are upserted by id: history the exchange no
-longer serves (OKX keeps trades for 90 days) stays in the database.
+longer serves stays in the database.
 """
 
 import logging
@@ -174,6 +174,23 @@ def _sync_user(user_id: int, clients: dict | None, now: int | None) -> None:
                     Transaction.id.in_([f"{name}:deposit:None", f"{name}:withdrawal:None"]),
                 )
             )
+            if name == "okx" and "trades" not in result["failed"]:
+                # OKX trades were stored per fill ("okx:trade:<fill id>"); now one per order
+                # ("okx:trade:ord:<order id>"). Drop the fill rows the order archive now covers.
+                times = [
+                    t["timestamp"]
+                    for t in result["transactions"]
+                    if t["id"].startswith("okx:trade:ord:")
+                ]
+                if times:
+                    s.execute(
+                        delete(Transaction).where(
+                            Transaction.user_id == user_id,
+                            Transaction.id.like("okx:trade:%"),
+                            Transaction.id.not_like("okx:trade:ord:%"),
+                            Transaction.timestamp >= min(times),
+                        )
+                    )
             for tx in result["transactions"]:
                 s.merge(Transaction(user_id=user_id, **tx))
             s.execute(delete(Balance).where(Balance.user_id == user_id, Balance.exchange == name))
