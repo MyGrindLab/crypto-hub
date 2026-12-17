@@ -34,6 +34,18 @@ export function Pnl({ value, pct }: { value: number | null; pct?: number | null 
   );
 }
 
+/** Average sell price and today's price against it. Not colored good/bad: a coin that rose since
+ * you sold is a missed gain, one that fell is a good exit, and either is only context. */
+export function AvgSell({ h }: { h: { avgSell: number | null; avgSellPct: number | null } }) {
+  if (h.avgSell === null) return <span className="muted">—</span>;
+  return (
+    <span title="Today's price against your average sell price">
+      {fmtUsd(h.avgSell)}
+      {h.avgSellPct !== null && <small className="muted"> (now {fmtPct(h.avgSellPct, true)})</small>}
+    </span>
+  );
+}
+
 export function Tile({ label, children, sub }: { label: string; children: ReactNode; sub?: ReactNode }) {
   return (
     <div className="tile">
