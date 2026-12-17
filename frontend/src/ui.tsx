@@ -29,7 +29,7 @@ export function Pnl({ value, pct }: { value: number | null; pct?: number | null 
   return (
     <span className={cls}>
       {fmtUsd(value, true)}
-      {pct !== undefined && pct !== null && <small> ({fmtPct(pct, true)})</small>}
+      {pct !== undefined && pct !== null && <small className="pnl-pct"> ({fmtPct(pct, true)})</small>}
     </span>
   );
 }

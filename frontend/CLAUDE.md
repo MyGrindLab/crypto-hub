@@ -18,6 +18,6 @@ tabs are `#hash` based, charts are hand-written SVG.
   movers, activity stats, coin trade points, sorting. Both pure and tested (`*.test.ts`).
 - `src/types.ts`: the API contract; keep in sync with `backend/app/dashboard.py` + `main.py`.
 
-Plain CSS (`src/styles.css`, light/dark via `prefers-color-scheme`).
+Plain CSS (`src/styles.css`, light/dark via `prefers-color-scheme`). Phones (≤640px, end of `styles.css`): tabs become a fixed bottom bar, `.opt` table cells are hidden and `.m-only` sub-lines shown instead, inputs are 16px (no iOS zoom). Charts use pointer events (touch). `public/manifest.webmanifest` + meta tags in `index.html` make it installable to the home screen.
 
 Commands: `make test-frontend` (vitest) · `make lint-frontend` (tsc) · `make up-frontend` → http://localhost:5173.

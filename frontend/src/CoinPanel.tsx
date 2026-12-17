@@ -84,15 +84,15 @@ export default function CoinPanel({ holding: h, data, onClose }: { holding: Hold
 
         <h3>Operations <span className="muted">({ops.length})</span></h3>
         <table className="ops">
-          <thead><tr><th title={`Your time zone: ${LOCAL_TZ}`}>Date</th><th>Exchange</th><th>Type</th><th>Amount</th><th>Price</th><th>Total</th></tr></thead>
+          <thead><tr><th title={`Your time zone: ${LOCAL_TZ}`}>Date</th><th className="opt">Exchange</th><th>Type</th><th>Amount</th><th className="opt">Price</th><th>Total</th></tr></thead>
           <tbody>
             {ops.slice(0, 100).map((t) => (
               <tr key={t.id}>
-                <td>{fmtDate(t.timestamp)}</td>
-                <td className="upper">{t.exchange}</td>
+                <td>{fmtDate(t.timestamp)}<div className="m-only muted small upper">{t.exchange}</div></td>
+                <td className="upper opt">{t.exchange}</td>
                 <td><TxBadge t={t} />{t.status !== "ok" && t.status && <small className="muted"> {t.status}</small>}</td>
                 <td>{fmtAmount(t.amount)}</td>
-                <td>{t.price !== null ? `${fmtAmount(t.price)} ${t.quote}` : "—"}</td>
+                <td className="opt">{t.price !== null ? `${fmtAmount(t.price)} ${t.quote}` : "—"}</td>
                 <td>{t.cost_usd !== null ? fmtUsd(t.cost_usd) : "—"}</td>
               </tr>
             ))}

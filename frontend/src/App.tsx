@@ -116,9 +116,9 @@ function Home({ username, onLogout, onExpired }: { username: string; onLogout: (
           ))}
         </nav>
         <div className="header-right">
-          <span className="muted">{syncing ? <><span className="spinner" /> Syncing…</> : data?.exchanges.some((x) => x.last_sync) ? `Synced ${fmtLocalTime(Math.max(...data.exchanges.map((x) => x.last_sync ?? 0)))}` : ""}</span>
+          <span className="muted sync-status">{syncing ? <><span className="spinner" /> Syncing…</> : data?.exchanges.some((x) => x.last_sync) ? `Synced ${fmtLocalTime(Math.max(...data.exchanges.map((x) => x.last_sync ?? 0)))}` : ""}</span>
           <button onClick={startSync} disabled={syncing || connected.length === 0}>Sync now</button>
-          <span className="user">{username}</span>
+          <span className="user opt">{username}</span>
           <button className="link" onClick={onLogout}>Sign out</button>
         </div>
       </header>
@@ -294,17 +294,18 @@ function MoverList({ items, onCoin, empty }: { items: Holding[]; onCoin: (c: str
 
 // --- holdings -----------------------------------------------------------------------
 
-const COLUMNS: { key: SortKey | null; label: string; title?: string }[] = [
+/** `opt` columns are hidden on phones; their values move under the coin / avg cost there. */
+const COLUMNS: { key: SortKey | null; label: string; title?: string; opt?: boolean }[] = [
   { key: "coin", label: "Coin" },
-  { key: "balance", label: "Balance" },
-  { key: null, label: "In Earn", title: "Part of the balance held in Earn / staking" },
-  { key: "price", label: "Price" },
+  { key: "balance", label: "Balance", opt: true },
+  { key: null, label: "In Earn", title: "Part of the balance held in Earn / staking", opt: true },
+  { key: "price", label: "Price", opt: true },
   { key: "value", label: "Value" },
-  { key: null, label: "Share" },
+  { key: null, label: "Share", opt: true },
   { key: "avgBuy", label: "Avg cost", title: "Average cost of the coins you hold now (USD): buys and outside deposits, in time order" },
   { key: "unrealizedPct", label: "Unrealized P&L", title: "(price − avg cost) × balance" },
-  { key: null, label: "Bought" },
-  { key: "trades", label: "Trades" },
+  { key: null, label: "Bought", opt: true },
+  { key: "trades", label: "Trades", opt: true },
 ];
 
 function Holdings({ holdings, onCoin }: { holdings: Holding[]; onCoin: (coin: string) => void }) {
@@ -333,7 +334,7 @@ function Holdings({ holdings, onCoin }: { holdings: Holding[]; onCoin: (coin: st
           <thead>
             <tr>
               {COLUMNS.map((c) => (
-                <th key={c.label} title={c.title} className={c.key ? "sortable" : ""} onClick={() => c.key && toggle(c.key)}
+                <th key={c.label} title={c.title} className={`${c.key ? "sortable" : ""} ${c.opt ? "opt" : ""}`} onClick={() => c.key && toggle(c.key)}
                   aria-sort={sort.key === c.key ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}>
                   {c.label}{sort.key === c.key && (sort.dir === "asc" ? " ▲" : " ▼")}
                 </th>
@@ -343,19 +344,19 @@ function Holdings({ holdings, onCoin }: { holdings: Holding[]; onCoin: (coin: st
           <tbody>
             {rows.map((h) => (
               <tr key={h.coin} className="clickable" onClick={() => onCoin(h.coin)} title="Details">
-                <td><strong>{h.coin}</strong></td>
-                <td>{fmtAmount(h.balance)}</td>
-                <td>{h.earn ? fmtAmount(h.earn) : <span className="muted">—</span>}</td>
-                <td>{fmtUsd(h.price)}</td>
+                <td><strong>{h.coin}</strong><div className="m-only muted small">{fmtAmount(h.balance)}</div></td>
+                <td className="opt">{fmtAmount(h.balance)}</td>
+                <td className="opt">{h.earn ? fmtAmount(h.earn) : <span className="muted">—</span>}</td>
+                <td className="opt">{fmtUsd(h.price)}</td>
                 <td>{fmtUsd(h.value)}</td>
-                <td className="share">
+                <td className="share opt">
                   <span className="bar" style={{ width: `${(h.share ?? 0) * 100}%` }} />
                   {fmtPct(h.share)}
                 </td>
-                <td>{h.isCash ? "" : fmtUsd(h.avgBuy)}</td>
+                <td>{h.isCash ? "" : fmtUsd(h.avgBuy)}{!h.isCash && <div className="m-only muted small">now {fmtUsd(h.price)}</div>}</td>
                 <td>{h.isCash ? "" : <Pnl value={h.unrealized} pct={h.unrealizedPct} />}</td>
-                <td>{h.bought ? fmtAmount(h.bought) : "—"}</td>
-                <td>{h.trades || "—"}</td>
+                <td className="opt">{h.bought ? fmtAmount(h.bought) : "—"}</td>
+                <td className="opt">{h.trades || "—"}</td>
               </tr>
             ))}
             {rows.length === 0 && <tr><td colSpan={COLUMNS.length} className="muted">No holdings</td></tr>}
@@ -405,23 +406,23 @@ function Activity({ txs, coins }: { txs: Dashboard["transactions"]; coins: strin
         <table className="ops">
           <thead>
             <tr>
-              <th title={`Your time zone: ${LOCAL_TZ}`}>Date</th><th>Exchange</th><th>Type</th><th>Coin</th><th>Amount</th>
-              <th>Price</th><th>Total</th><th>Total USD</th><th>Fee</th><th>Status</th>
+              <th title={`Your time zone: ${LOCAL_TZ}`}>Date</th><th className="opt">Exchange</th><th>Type</th><th>Coin</th><th>Amount</th>
+              <th className="opt">Price</th><th className="opt">Total</th><th>Total USD</th><th className="opt">Fee</th><th className="opt">Status</th>
             </tr>
           </thead>
           <tbody>
             {rows.slice(page * PAGE, (page + 1) * PAGE).map((t) => (
               <tr key={t.id}>
-                <td>{fmtDate(t.timestamp)}</td>
-                <td className="upper">{t.exchange}</td>
+                <td>{fmtDate(t.timestamp)}<div className="m-only muted small upper">{t.exchange}</div></td>
+                <td className="upper opt">{t.exchange}</td>
                 <td><TxBadge t={t} /></td>
                 <td>{t.coin}</td>
                 <td>{fmtAmount(t.amount)}</td>
-                <td>{t.price !== null ? `${fmtAmount(t.price)} ${t.quote}` : "—"}</td>
-                <td>{t.cost !== null ? `${fmtAmount(t.cost)} ${t.quote}` : "—"}</td>
+                <td className="opt">{t.price !== null ? `${fmtAmount(t.price)} ${t.quote}` : "—"}</td>
+                <td className="opt">{t.cost !== null ? `${fmtAmount(t.cost)} ${t.quote}` : "—"}</td>
                 <td>{t.cost_usd !== null ? fmtUsd(t.cost_usd) : "—"}</td>
-                <td>{t.fee ? `${fmtAmount(t.fee)} ${t.fee_coin ?? ""}` : "—"}</td>
-                <td title={t.txid ?? ""}>{t.status ?? "—"}{t.network ? ` · ${t.network}` : ""}</td>
+                <td className="opt">{t.fee ? `${fmtAmount(t.fee)} ${t.fee_coin ?? ""}` : "—"}</td>
+                <td className="opt" title={t.txid ?? ""}>{t.status ?? "—"}{t.network ? ` · ${t.network}` : ""}</td>
               </tr>
             ))}
             {rows.length === 0 && <tr><td colSpan={10} className="muted">No operations</td></tr>}
