@@ -10,7 +10,7 @@ import {
   inBounds, isDust, type Kind, mergeByCoin, portfolio, rangeBounds, rangeError, seriesChange,
 } from "./summary";
 import type { Dashboard } from "./types";
-import { Pnl, RangeFilter, TYPE_LABEL, Tile, TxBadge } from "./ui";
+import { AvgSell, Pnl, RangeFilter, TYPE_LABEL, Tile, TxBadge } from "./ui";
 
 const TABS = ["overview", "holdings", "activity", "statistics", "settings"] as const;
 type Tab = (typeof TABS)[number];
@@ -203,7 +203,6 @@ function Overview({ data, holdings, totals, exchange, onCoin }: {
         <Tile label="Portfolio value" sub={`${top.length} coins`}>{fmtUsd(totals.value)}</Tile>
         <Tile label="Spent on buys">{fmtUsd(totals.invested)}</Tile>
         <Tile label="Unrealized P&L" sub={pnlPct !== null ? `${fmtPct(pnlPct, true)} on cost` : undefined}><Pnl value={totals.unrealized} /></Tile>
-        <Tile label="Realized P&L"><Pnl value={totals.realized} /></Tile>
       </section>
 
       <div className="grid-2">
@@ -304,7 +303,7 @@ const COLUMNS: { key: SortKey | null; label: string; title?: string }[] = [
   { key: null, label: "Share" },
   { key: "avgBuy", label: "Avg cost", title: "Average cost of the coins you hold now (USD): buys and outside deposits, in time order" },
   { key: "unrealizedPct", label: "Unrealized P&L", title: "(price − avg cost) × balance" },
-  { key: "realized", label: "Realized P&L", title: "Each sale against the average cost at the time of the sale, after fees" },
+  { key: "avgSellPct", label: "Avg sell", title: "Average price of your sales (USD), and how today's price compares to it" },
   { key: null, label: "Bought / Sold" },
   { key: "trades", label: "Trades" },
 ];
@@ -356,7 +355,7 @@ function Holdings({ holdings, onCoin }: { holdings: Holding[]; onCoin: (coin: st
                 </td>
                 <td>{h.isCash ? "" : fmtUsd(h.avgBuy)}</td>
                 <td>{h.isCash ? "" : <Pnl value={h.unrealized} pct={h.unrealizedPct} />}</td>
-                <td>{h.isCash ? "" : <Pnl value={h.realized} />}</td>
+                <td>{h.isCash ? "" : <AvgSell h={h} />}</td>
                 <td>{h.trades ? `${fmtAmount(h.bought)} / ${fmtAmount(h.sold)}` : "—"}</td>
                 <td>{h.trades || "—"}</td>
               </tr>
@@ -366,10 +365,11 @@ function Holdings({ holdings, onCoin }: { holdings: Holding[]; onCoin: (coin: st
         </table>
       </div>
       <p className="note muted">
-        Click a coin for its trades chart and history. P&amp;L uses average cost in time order: each sale counts against
-        what the coins cost up to then, after fees. Trades quoted in BTC/ETH/EUR, fees in other coins and deposits from
-        outside are valued at that day's USD price; moves between your exchanges keep their cost. Coins of unknown cost
-        add no realized P&amp;L. Balances include Earn (flexible, locked, on-chain).
+        Click a coin for its trades chart and history. Avg cost is what the coins you hold cost, in time order: sales
+        remove coins at the average cost of the time. Avg sell is the average price of all your sales of the coin;
+        the % next to it is today's price against it (above 0: the coin is dearer now than when you sold). Trades quoted
+        in BTC/ETH/EUR, fees in other coins and deposits from outside are valued at that day's USD price; moves between
+        your exchanges keep their cost. Balances include Earn (flexible, locked, on-chain).
       </p>
     </>
   );

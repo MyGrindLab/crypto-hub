@@ -104,7 +104,7 @@ export function coinTrades(txs: Transaction[], coin: string): TradePoint[] {
     .sort((a, b) => a.t - b.t);
 }
 
-export type SortKey = "coin" | "value" | "balance" | "price" | "avgBuy" | "unrealized" | "unrealizedPct" | "realized" | "trades";
+export type SortKey = "coin" | "value" | "balance" | "price" | "avgBuy" | "unrealized" | "unrealizedPct" | "avgSellPct" | "trades";
 
 /** Sort holdings by a column; missing values always go last. */
 export function sortHoldings(holdings: Holding[], key: SortKey, dir: "asc" | "desc"): Holding[] {

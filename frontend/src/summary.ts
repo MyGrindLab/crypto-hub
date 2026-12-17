@@ -29,12 +29,13 @@ export interface Holding extends SummaryRow {
   share: number | null; // of total portfolio value
   /** Average cost of what is held now (buys and outside deposits, in time order; from the backend). */
   avgBuy: number | null;
+  /** Average price of all sales (USD); with `avgSellPct`, how today's price compares to where you sold. */
   avgSell: number | null;
+  /** price / avg sell − 1: above 0 = the coin is now dearer than you sold it. */
+  avgSellPct: number | null;
   /** (price − avg cost) × balance: profit/loss on what you still hold. */
   unrealized: number | null;
   unrealizedPct: number | null;
-  /** Each sale's proceeds − the average cost at the time of that sale, after fees: profit/loss already taken. */
-  realized: number | null;
 }
 
 export interface Totals {
@@ -43,10 +44,10 @@ export interface Totals {
   /** What the coins held now cost (avg cost × balance, where known): the base of unrealized %. */
   cost: number;
   unrealized: number;
-  realized: number;
 }
 
-/** Holdings with value and P&L (average-cost method, computed in time order by the backend), sorted by value. */
+/** Holdings with value, unrealized P&L (average cost from the backend's time-ordered ledger) and the
+ * average sell price, sorted by value. Realized P&L is not shown: the backend still computes it. */
 export function portfolio(
   rows: SummaryRow[],
   prices: Record<string, number>,
@@ -61,10 +62,10 @@ export function portfolio(
     const avgSell = !isCash && r.sell_usd_qty > 0 ? r.sell_usd / r.sell_usd_qty : null;
     const unrealized =
       avgBuy !== null && price !== null && r.balance > 0 ? (price - avgBuy) * r.balance : null;
-    const realized = !isCash && r.realized_qty > 0 ? r.realized_usd : null;
     return {
-      ...r, isCash, price, value, share: null, avgBuy, avgSell, unrealized, realized,
+      ...r, isCash, price, value, share: null, avgBuy, avgSell, unrealized,
       unrealizedPct: avgBuy !== null && price !== null ? price / avgBuy - 1 : null,
+      avgSellPct: avgSell !== null && price !== null ? price / avgSell - 1 : null,
     };
   });
 
@@ -74,7 +75,6 @@ export function portfolio(
     invested: sum((h) => (h.isCash ? 0 : h.buy_usd)),
     cost: sum((h) => (h.unrealized !== null ? h.avgBuy! * h.balance : 0)),
     unrealized: sum((h) => h.unrealized),
-    realized: sum((h) => h.realized),
   };
   for (const h of holdings) h.share = h.value !== null && totals.value > 0 ? h.value / totals.value : null;
   holdings.sort((a, b) => (b.value ?? -1) - (a.value ?? -1) || b.trades - a.trades);
