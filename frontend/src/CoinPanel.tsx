@@ -3,9 +3,9 @@ import { ScatterChart, type Series } from "./charts";
 import { coinTrades } from "./stats";
 import { type Holding, LOCAL_TZ, fmtAmount, fmtDate, fmtPct, fmtUsd, mergeByCoin, portfolio } from "./summary";
 import type { Dashboard } from "./types";
-import { AvgSell, Pnl, TxBadge } from "./ui";
+import { Pnl, TxBadge } from "./ui";
 
-const SIDES: Series[] = [{ name: "Buy", cls: "s1" }, { name: "Sell", cls: "s2" }];
+const SIDES: Series[] = [{ name: "Buy", cls: "s1" }];
 
 /** Side panel with everything about one coin: P&L, trades chart, per-exchange split, operations. */
 export default function CoinPanel({ holding: h, data, onClose }: { holding: Holding; data: Dashboard; onClose: () => void }) {
@@ -15,7 +15,7 @@ export default function CoinPanel({ holding: h, data, onClose }: { holding: Hold
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const trades = useMemo(() => coinTrades(data.transactions, h.coin), [data, h.coin]);
+  const trades = useMemo(() => coinTrades(data.transactions, h.coin).filter((t) => t.side === "buy"), [data, h.coin]);
   const ops = useMemo(() => data.transactions.filter((t) => t.coin === h.coin), [data, h.coin]);
   const perExchange = useMemo(
     () => data.exchanges
@@ -26,7 +26,6 @@ export default function CoinPanel({ holding: h, data, onClose }: { holding: Hold
 
   const refs = [];
   if (h.avgBuy !== null) refs.push({ y: h.avgBuy, label: "Avg cost", cls: "avg" });
-  if (h.avgSell !== null) refs.push({ y: h.avgSell, label: "Avg sell", cls: "avg-sell" });
   if (h.price !== null) refs.push({ y: h.price, label: "Now", cls: "now" });
 
   return (
@@ -45,26 +44,25 @@ export default function CoinPanel({ holding: h, data, onClose }: { holding: Hold
             <div className="muted">{fmtPct(h.share)} of portfolio</div></div>
           <div className="tile"><div className="muted">Avg cost</div><div className="tile-value">{fmtUsd(h.avgBuy)}</div></div>
           <div className="tile"><div className="muted">Unrealized</div><div className="tile-value"><Pnl value={h.unrealized} pct={h.unrealizedPct} /></div></div>
-          <div className="tile"><div className="muted">Avg sell</div><div className="tile-value"><AvgSell h={h} /></div></div>
         </div>
 
-        <h3>Trades vs. average and today's price</h3>
+        <h3>Buys vs. average cost and today's price</h3>
         <ScatterChart
           series={SIDES}
-          points={trades.map((t) => ({ x: t.t, y: t.price, s: t.side === "buy" ? 0 : 1, label: `${t.side === "buy" ? "Bought" : "Sold"} ${fmtAmount(t.amount)} on ${t.exchange}` }))}
+          points={trades.map((t) => ({ x: t.t, y: t.price, s: 0, label: `Bought ${fmtAmount(t.amount)} on ${t.exchange}` }))}
           refs={refs}
           fmt={fmtUsd}
-          empty="No trades with a USD price for this coin."
+          empty="No buys with a USD price for this coin."
         />
 
         <div className="split">
           <div>
             <h3>By exchange</h3>
             <table>
-              <thead><tr><th>Exchange</th><th>Balance</th><th title="Average price of the sales on this exchange, and today's price against it">Avg sell</th><th>Trades</th></tr></thead>
+              <thead><tr><th>Exchange</th><th>Balance</th><th>Trades</th></tr></thead>
               <tbody>
                 {perExchange.map((x) => (
-                  <tr key={x.exchange}><td className="upper">{x.exchange}</td><td>{fmtAmount(x.balance)}</td><td><AvgSell h={x} /></td><td>{x.trades || "—"}</td></tr>
+                  <tr key={x.exchange}><td className="upper">{x.exchange}</td><td>{fmtAmount(x.balance)}</td><td>{x.trades || "—"}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -74,7 +72,6 @@ export default function CoinPanel({ holding: h, data, onClose }: { holding: Hold
             <table>
               <tbody>
                 <tr><td>Bought</td><td>{fmtAmount(h.bought)} <small className="muted">for {fmtUsd(h.buy_usd)}</small></td></tr>
-                <tr><td>Sold</td><td>{fmtAmount(h.sold)} <small className="muted">for {fmtUsd(h.sell_usd)}</small></td></tr>
                 <tr><td>Deposited</td><td>{fmtAmount(h.deposited)}</td></tr>
                 <tr><td>Withdrawn</td><td>{fmtAmount(h.withdrawn)}</td></tr>
                 {(h.moved_in > 0 || h.moved_out > 0) && (

@@ -10,7 +10,7 @@ import {
   inBounds, isDust, type Kind, mergeByCoin, portfolio, rangeBounds, rangeError, seriesChange,
 } from "./summary";
 import type { Dashboard } from "./types";
-import { AvgSell, Pnl, RangeFilter, TYPE_LABEL, Tile, TxBadge } from "./ui";
+import { Pnl, RangeFilter, TYPE_LABEL, Tile, TxBadge } from "./ui";
 
 const TABS = ["overview", "holdings", "activity", "statistics", "settings"] as const;
 type Tab = (typeof TABS)[number];
@@ -303,8 +303,7 @@ const COLUMNS: { key: SortKey | null; label: string; title?: string }[] = [
   { key: null, label: "Share" },
   { key: "avgBuy", label: "Avg cost", title: "Average cost of the coins you hold now (USD): buys and outside deposits, in time order" },
   { key: "unrealizedPct", label: "Unrealized P&L", title: "(price − avg cost) × balance" },
-  { key: "avgSellPct", label: "Avg sell", title: "Average price of your sales (USD), and how today's price compares to it" },
-  { key: null, label: "Bought / Sold" },
+  { key: null, label: "Bought" },
   { key: "trades", label: "Trades" },
 ];
 
@@ -355,8 +354,7 @@ function Holdings({ holdings, onCoin }: { holdings: Holding[]; onCoin: (coin: st
                 </td>
                 <td>{h.isCash ? "" : fmtUsd(h.avgBuy)}</td>
                 <td>{h.isCash ? "" : <Pnl value={h.unrealized} pct={h.unrealizedPct} />}</td>
-                <td>{h.isCash ? "" : <AvgSell h={h} />}</td>
-                <td>{h.trades ? `${fmtAmount(h.bought)} / ${fmtAmount(h.sold)}` : "—"}</td>
+                <td>{h.bought ? fmtAmount(h.bought) : "—"}</td>
                 <td>{h.trades || "—"}</td>
               </tr>
             ))}
@@ -366,8 +364,7 @@ function Holdings({ holdings, onCoin }: { holdings: Holding[]; onCoin: (coin: st
       </div>
       <p className="note muted">
         Click a coin for its trades chart and history. Avg cost is what the coins you hold cost, in time order: sales
-        remove coins at the average cost of the time. Avg sell is the average price of all your sales of the coin;
-        the % next to it is today's price against it (above 0: the coin is dearer now than when you sold). Trades quoted
+        remove coins at the average cost of the time. Unrealized P&amp;L is today's price against it. Trades quoted
         in BTC/ETH/EUR, fees in other coins and deposits from outside are valued at that day's USD price; moves between
         your exchanges keep their cost. Balances include Earn (flexible, locked, on-chain).
       </p>
@@ -444,7 +441,7 @@ function Activity({ txs, coins }: { txs: Dashboard["transactions"]; coins: strin
 
 // --- statistics ---------------------------------------------------------------------
 
-const TRADE_SERIES: Series[] = [{ name: "Bought", cls: "s1" }, { name: "Sold", cls: "s2" }];
+const TRADE_SERIES: Series[] = [{ name: "Bought", cls: "s1" }];
 const TRANSFER_SERIES: Series[] = [{ name: "Deposits", cls: "s1" }, { name: "Withdrawals", cls: "s2" }];
 
 function Statistics({ txs }: { txs: Dashboard["transactions"] }) {
@@ -457,9 +454,8 @@ function Statistics({ txs }: { txs: Dashboard["transactions"] }) {
   return (
     <>
       <section className="tiles">
-        <Tile label="Trades" sub={`${s.buys} buys · ${s.sells} sells`}>{s.trades}</Tile>
+        <Tile label="Buys">{s.buys}</Tile>
         <Tile label="Bought for">{usd0(s.boughtUsd)}</Tile>
-        <Tile label="Sold for">{usd0(s.soldUsd)}</Tile>
         <Tile label="Transfers" sub={`${s.deposits} in · ${s.withdrawals} out · ${s.moves} between exchanges`}>{s.deposits + s.withdrawals + s.moves}</Tile>
         <Tile label="Most traded" sub={s.mostTraded ? `${s.mostTraded.trades} trades` : undefined}>{s.mostTraded?.coin ?? "—"}</Tile>
         <Tile label="Active since">{s.first ? new Date(s.first).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }) : "—"}</Tile>
@@ -476,8 +472,8 @@ function Statistics({ txs }: { txs: Dashboard["transactions"] }) {
       </section>
 
       <div className="card">
-        <h2>Monthly buys and sells (USD)</h2>
-        <BarChart data={flows.map((f) => ({ label: label(f.month), values: [f.bought, f.sold] }))} series={TRADE_SERIES} fmt={usd0} />
+        <h2>Monthly buys (USD)</h2>
+        <BarChart data={flows.map((f) => ({ label: label(f.month), values: [f.bought] }))} series={TRADE_SERIES} fmt={usd0} />
       </div>
       <div className="card">
         <h2>Monthly deposits and withdrawals (count, moves between your exchanges excluded)</h2>

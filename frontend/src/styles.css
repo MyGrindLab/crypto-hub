@@ -166,7 +166,6 @@ main.login label, .key-form { display: flex; flex-direction: column; gap: 4px; c
 .ref line { stroke-width: 1.5; stroke-dasharray: 5 4; }
 .ref text { font-size: 11px; fill: var(--text); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
 .ref.avg line { stroke: var(--text); }
-.ref.avg-sell line { stroke: var(--series-2); }
 .ref.now line { stroke: var(--muted); stroke-dasharray: none; }
 .legend { display: flex; gap: 16px; font-size: 12px; margin-bottom: 8px; }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }

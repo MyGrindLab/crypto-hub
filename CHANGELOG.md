@@ -22,7 +22,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 <!-- - New capability, one line, with the PR and Jira key: `Health endpoint at /healthz ([#12](...), PROJ-123)` -->
 
 ### Changed
-- Realized P&L is hidden for now; holdings and the coin panel show the average sell price instead, with today's price against it, next to the average buy price
+- Sales are no longer summarised (realized P&L, average sell price, sold totals, sell charts): the UI shows each coin's average buy price and whether today's price is above or below it
 - Security: keys are refused unless the exchange positively confirms they're read-only (also on `make import-keys`); sign-ins expire after 30 days; failed sign-ins and sign-ups are rate-limited; stronger password hashing; the running app no longer loads keys from `infrastructure/.env`; dependencies pinned
 
 ### Fixed
