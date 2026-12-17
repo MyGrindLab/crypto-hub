@@ -46,40 +46,38 @@ describe("portfolio", () => {
     expect(h.avgBuy).toBe(10000);
     expect(h.unrealized).toBe(20000);
     expect(h.unrealizedPct).toBe(2);
-    expect(h.avgSell).toBe(15000);
-    expect(h.avgSellPct).toBe(1); // $30k now against $15k sold
   });
 
   it("totals and shares; stablecoins carry no P&L", () => {
     expect(totals).toEqual({ value: 30500, invested: 20000, cost: 10000, unrealized: 20000 });
     expect(holdings.map((x) => x.coin)).toEqual(["BTC", "USDT"]); // by value
     expect(h.share).toBeCloseTo(30000 / 30500);
-    expect([holdings[1].avgBuy, holdings[1].avgSell]).toEqual([null, null]);
+    expect(holdings[1].avgBuy).toBeNull();
   });
 
   it("has no P&L without buys or price", () => {
     const [only] = portfolio([row("all", "XYZ", { balance: 5 })], {}, []).holdings;
-    expect([only.value, only.avgBuy, only.unrealized, only.avgSell, only.avgSellPct]).toEqual([null, null, null, null, null]);
+    expect([only.value, only.avgBuy, only.unrealized, only.unrealizedPct]).toEqual([null, null, null, null]);
     expect(isDust(only)).toBe(true);
     expect(isDust(h)).toBe(false);
   });
 
-  it("takes cost from the ledger and averages sells across exchanges", () => {
+  it("takes cost from the ledger, the same on every exchange's row", () => {
     const rows = [
-      row("okx", "SOL", { balance: 2, avg_cost: 104, sell_usd: 120, sell_usd_qty: 1, trades: 2 }),
-      row("bybit", "SOL", { balance: 1, avg_cost: 104, sell_usd: 280, sell_usd_qty: 1, trades: 1 }),
-      // Sold coins of unknown cost: the sell price still shows.
+      row("okx", "SOL", { balance: 2, avg_cost: 104, trades: 2 }),
+      row("bybit", "SOL", { balance: 1, avg_cost: 104, trades: 1 }),
+      // No known cost: no average and no P&L rather than $0.
       row("okx", "ETH", { balance: 1, sold: 1, sell_usd: 3000, sell_usd_qty: 1, trades: 1 }),
     ];
     const { holdings: hs } = portfolio(mergeByCoin(rows, "all"), { SOL: 100, ETH: 3600 }, []);
     const sol = hs.find((x) => x.coin === "SOL")!;
-    expect([sol.avgBuy, sol.avgSell]).toEqual([104, 200]);
+    expect([sol.avgBuy, sol.balance]).toEqual([104, 3]);
     expect(sol.unrealized).toBeCloseTo(-12);
-    expect(sol.avgSellPct).toBeCloseTo(-0.5);
+    expect(sol.unrealizedPct).toBeCloseTo(100 / 104 - 1);
     const eth = hs.find((x) => x.coin === "ETH")!;
-    expect([eth.avgBuy, eth.avgSell]).toEqual([null, 3000]);
-    expect(eth.avgSellPct).toBeCloseTo(0.2);
+    expect([eth.avgBuy, eth.unrealized, eth.unrealizedPct]).toEqual([null, null, null]);
   });
+
 });
 
 it("filters transactions on every dimension", () => {

@@ -29,10 +29,6 @@ export interface Holding extends SummaryRow {
   share: number | null; // of total portfolio value
   /** Average cost of what is held now (buys and outside deposits, in time order; from the backend). */
   avgBuy: number | null;
-  /** Average price of all sales (USD); with `avgSellPct`, how today's price compares to where you sold. */
-  avgSell: number | null;
-  /** price / avg sell − 1: above 0 = the coin is now dearer than you sold it. */
-  avgSellPct: number | null;
   /** (price − avg cost) × balance: profit/loss on what you still hold. */
   unrealized: number | null;
   unrealizedPct: number | null;
@@ -46,8 +42,8 @@ export interface Totals {
   unrealized: number;
 }
 
-/** Holdings with value, unrealized P&L (average cost from the backend's time-ordered ledger) and the
- * average sell price, sorted by value. Realized P&L is not shown: the backend still computes it. */
+/** Holdings with value and unrealized P&L (average cost from the backend's time-ordered ledger), sorted
+ * by value. Nothing about sales is shown: what is sold is not reliably in the exchanges' history. */
 export function portfolio(
   rows: SummaryRow[],
   prices: Record<string, number>,
@@ -59,13 +55,11 @@ export function portfolio(
     const price = prices[r.coin] ?? null;
     const value = price !== null ? r.balance * price : null;
     const avgBuy = !isCash ? r.avg_cost : null;
-    const avgSell = !isCash && r.sell_usd_qty > 0 ? r.sell_usd / r.sell_usd_qty : null;
     const unrealized =
       avgBuy !== null && price !== null && r.balance > 0 ? (price - avgBuy) * r.balance : null;
     return {
-      ...r, isCash, price, value, share: null, avgBuy, avgSell, unrealized,
+      ...r, isCash, price, value, share: null, avgBuy, unrealized,
       unrealizedPct: avgBuy !== null && price !== null ? price / avgBuy - 1 : null,
-      avgSellPct: avgSell !== null && price !== null ? price / avgSell - 1 : null,
     };
   });
 
