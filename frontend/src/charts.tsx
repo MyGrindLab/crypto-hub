@@ -1,5 +1,5 @@
 /** Small dependency-free SVG charts with hover tooltips. Colors come from CSS variables (styles.css). */
-import { type MouseEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { fmtDate, fmtLocalTime } from "./summary";
 
 const M = { top: 12, right: 16, bottom: 26, left: 64 };
@@ -87,9 +87,10 @@ export function LineChart({ points, fmt, height = 220, empty, zero = true }: {
   const x = (v: number) => M.left + ((v - x0) / (x1 - x0 || 1)) * (width - M.left - M.right);
   const y = (v: number) => M.top + (1 - (v - ticks[0]) / (ticks[ticks.length - 1] - ticks[0])) * (height - M.top - M.bottom);
   const d = points.map((p, i) => `${i ? "L" : "M"}${x(p.x)},${y(p.y)}`).join("");
-  const xTicks = Array.from({ length: 5 }, (_, i) => x0 + ((x1 - x0) * i) / 4);
+  const nx = width < 480 ? 3 : 5; // date labels need ~90px each
+  const xTicks = Array.from({ length: nx }, (_, i) => x0 + ((x1 - x0) * i) / (nx - 1));
 
-  const onMove = (e: MouseEvent<SVGSVGElement>) => {
+  const onMove = (e: PointerEvent<SVGSVGElement>) => {
     const px = e.clientX - e.currentTarget.getBoundingClientRect().left;
     let best = 0;
     points.forEach((p, i) => { if (Math.abs(x(p.x) - px) < Math.abs(x(points[best].x) - px)) best = i; });
@@ -99,12 +100,12 @@ export function LineChart({ points, fmt, height = 220, empty, zero = true }: {
 
   return (
     <div ref={ref} className="chart">
-      <svg width={width} height={height} onMouseMove={onMove} onMouseLeave={() => setHover(null)} role="img" aria-label="Line chart">
+      <svg width={width} height={height} onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)} role="img" aria-label="Line chart">
         <YAxis ticks={ticks} y={y} width={width} fmt={fmt} />
         <g className="axis">
           {xTicks.map((t, i) =>
             i > 0 && axisDate(t, x1 - x0) === axisDate(xTicks[i - 1], x1 - x0) ? null : (
-              <text key={t} x={x(t)} y={height - 6} textAnchor={i === 0 ? "start" : i === 4 ? "end" : "middle"}>{axisDate(t, x1 - x0)}</text>
+              <text key={t} x={x(t)} y={height - 6} textAnchor={i === 0 ? "start" : i === nx - 1 ? "end" : "middle"}>{axisDate(t, x1 - x0)}</text>
             ),
           )}
         </g>
@@ -154,12 +155,12 @@ export function BarChart({ data, series, fmt, height = 240 }: {
   return (
     <div ref={ref} className="chart">
       <Legend series={series} />
-      <svg width={width} height={height} onMouseLeave={() => setHover(null)} role="img" aria-label="Bar chart">
+      <svg width={width} height={height} onPointerLeave={() => setHover(null)} role="img" aria-label="Bar chart">
         <YAxis ticks={ticks} y={y} width={width} fmt={fmt} />
         {data.map((d, i) => {
           const gx = M.left + i * band + band * 0.125;
           return (
-            <g key={d.label} onMouseEnter={() => setHover(i)}>
+            <g key={d.label} onPointerEnter={() => setHover(i)} onPointerDown={() => setHover(i)}>
               <rect x={M.left + i * band} y={M.top} width={band} height={height - M.top - M.bottom} className={`hit ${hover === i ? "on" : ""}`} />
               {d.values.map((v, s) =>
                 v > 0 ? (
@@ -213,9 +214,10 @@ export function ScatterChart({ points, refs, fmt, series, height = 240, empty }:
   if (x0 === x1) { x0 -= 86_400_000; x1 += 86_400_000; }
   const x = (v: number) => M.left + 8 + ((v - x0) / (x1 - x0)) * (width - M.left - M.right - 16);
   const y = (v: number) => M.top + (1 - (v - ticks[0]) / (ticks[ticks.length - 1] - ticks[0])) * (height - M.top - M.bottom);
-  const xTicks = Array.from({ length: 4 }, (_, i) => x0 + ((x1 - x0) * i) / 3);
+  const nx = width < 480 ? 3 : 4;
+  const xTicks = Array.from({ length: nx }, (_, i) => x0 + ((x1 - x0) * i) / (nx - 1));
 
-  const onMove = (e: MouseEvent<SVGSVGElement>) => {
+  const onMove = (e: PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const px = e.clientX - r.left, py = e.clientY - r.top;
     let best: number | null = null, bestD = 24 ** 2; // hit radius well beyond the 5px dot
@@ -230,11 +232,11 @@ export function ScatterChart({ points, refs, fmt, series, height = 240, empty }:
   return (
     <div ref={ref} className="chart">
       <Legend series={series} />
-      <svg width={width} height={height} onMouseMove={onMove} onMouseLeave={() => setHover(null)} role="img" aria-label="Trades chart">
+      <svg width={width} height={height} onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)} role="img" aria-label="Trades chart">
         <YAxis ticks={ticks} y={y} width={width} fmt={fmt} />
         <g className="axis">
           {xTicks.map((t, i) => (
-            <text key={t} x={x(t)} y={height - 6} textAnchor={i === 0 ? "start" : i === 3 ? "end" : "middle"}>{fullDate(t)}</text>
+            <text key={t} x={x(t)} y={height - 6} textAnchor={i === 0 ? "start" : i === nx - 1 ? "end" : "middle"}>{fullDate(t)}</text>
           ))}
         </g>
         {refs.map((r) => (
