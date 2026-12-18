@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
-import { ScatterChart, type Series } from "./charts";
+import { ScatterChart, type Series, shortUsd } from "./charts";
+import { CoinIcon, TxList, usePhone } from "./mobile";
 import { coinTrades } from "./stats";
 import { type Holding, LOCAL_TZ, fmtAmount, fmtDate, fmtPct, fmtUsd, mergeByCoin, portfolio } from "./summary";
 import type { Dashboard } from "./types";
@@ -9,6 +10,11 @@ const SIDES: Series[] = [{ name: "Buy", cls: "s1" }];
 
 /** Side panel with everything about one coin: P&L, trades chart, per-exchange split, operations. */
 export default function CoinPanel({ holding: h, data, onClose }: { holding: Holding; data: Dashboard; onClose: () => void }) {
+  const phone = usePhone();
+  useEffect(() => { // the page behind must not scroll with the panel
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = ""; };
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -32,6 +38,7 @@ export default function CoinPanel({ holding: h, data, onClose }: { holding: Hold
     <div className="overlay" onClick={onClose}>
       <aside className="panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${h.coin} details`}>
         <header>
+          {phone && <CoinIcon coin={h.coin} />}
           <h2>{h.coin}</h2>
           <span className="muted">{fmtUsd(h.price)}</span>
           <button onClick={onClose} aria-label="Close">✕</button>
@@ -52,6 +59,7 @@ export default function CoinPanel({ holding: h, data, onClose }: { holding: Hold
           points={trades.map((t) => ({ x: t.t, y: t.price, s: 0, label: `Bought ${fmtAmount(t.amount)} on ${t.exchange}` }))}
           refs={refs}
           fmt={fmtUsd}
+          axisFmt={shortUsd}
           empty="No buys with a USD price for this coin."
         />
 
@@ -83,22 +91,22 @@ export default function CoinPanel({ holding: h, data, onClose }: { holding: Hold
         </div>
 
         <h3>Operations <span className="muted">({ops.length})</span></h3>
-        <table className="ops">
-          <thead><tr><th title={`Your time zone: ${LOCAL_TZ}`}>Date</th><th className="opt">Exchange</th><th>Type</th><th>Amount</th><th className="opt">Price</th><th>Total</th></tr></thead>
+        {phone ? <TxList txs={ops.slice(0, 100)} showCoin={false} /> : <table className="ops">
+          <thead><tr><th title={`Your time zone: ${LOCAL_TZ}`}>Date</th><th>Exchange</th><th>Type</th><th>Amount</th><th>Price</th><th>Total</th></tr></thead>
           <tbody>
             {ops.slice(0, 100).map((t) => (
               <tr key={t.id}>
-                <td>{fmtDate(t.timestamp)}<div className="m-only muted small upper">{t.exchange}</div></td>
-                <td className="upper opt">{t.exchange}</td>
+                <td>{fmtDate(t.timestamp)}</td>
+                <td className="upper">{t.exchange}</td>
                 <td><TxBadge t={t} />{t.status !== "ok" && t.status && <small className="muted"> {t.status}</small>}</td>
                 <td>{fmtAmount(t.amount)}</td>
-                <td className="opt">{t.price !== null ? `${fmtAmount(t.price)} ${t.quote}` : "—"}</td>
+                <td>{t.price !== null ? `${fmtAmount(t.price)} ${t.quote}` : "—"}</td>
                 <td>{t.cost_usd !== null ? fmtUsd(t.cost_usd) : "—"}</td>
               </tr>
             ))}
             {ops.length === 0 && <tr><td colSpan={6} className="muted">No operations</td></tr>}
           </tbody>
-        </table>
+        </table>}
       </aside>
     </div>
   );

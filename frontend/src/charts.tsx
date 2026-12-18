@@ -1,8 +1,35 @@
 /** Small dependency-free SVG charts with hover tooltips. Colors come from CSS variables (styles.css). */
-import { type PointerEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { fmtDate, fmtLocalTime } from "./summary";
+import { type PointerEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { fmtDate, fmtLocalTime, fmtUsd } from "./summary";
 
-const M = { top: 12, right: 16, bottom: 26, left: 64 };
+const WIDE = { top: 12, right: 16, bottom: 26, left: 64 };
+const NARROW = { ...WIDE, right: 6, left: 46 }; // phones: short axis labels leave more room for the plot
+const margins = (width: number) => (width < 480 ? NARROW : WIDE);
+
+/** Axis money on narrow charts: "$64K", "$1.2M"; small values keep the full format. */
+export function shortUsd(v: number): string {
+  if (Math.abs(v) < 1000) return fmtUsd(v).replace(/\.00$/, "");
+  return v.toLocaleString("en-US", { style: "currency", currency: "USD", notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: 2 });
+}
+
+/** At most ~max points for drawing: the lowest and highest of each bucket, so peaks and dips survive. */
+export function thin<T extends { y: number }>(points: T[], max: number): T[] {
+  if (points.length <= max) return points;
+  const out = [points[0]];
+  const inner = points.length - 2, buckets = Math.max(1, Math.floor((max - 2) / 2));
+  for (let b = 0; b < buckets; b++) {
+    const from = 1 + Math.floor((b * inner) / buckets), to = 1 + Math.floor(((b + 1) * inner) / buckets);
+    let lo = from, hi = from;
+    for (let i = from; i < to; i++) {
+      if (points[i].y < points[lo].y) lo = i;
+      if (points[i].y > points[hi].y) hi = i;
+    }
+    out.push(points[Math.min(lo, hi)]);
+    if (lo !== hi) out.push(points[Math.max(lo, hi)]);
+  }
+  out.push(points[points.length - 1]);
+  return out;
+}
 
 function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
@@ -54,6 +81,7 @@ function Tooltip({ x, y, width, children }: { x: number; y: number; width: numbe
 }
 
 function YAxis({ ticks, y, width, fmt }: { ticks: number[]; y: (v: number) => number; width: number; fmt: (v: number) => string }) {
+  const M = margins(width);
   return (
     <g className="axis">
       {ticks.map((t) => (
@@ -68,16 +96,20 @@ function YAxis({ ticks, y, width, fmt }: { ticks: number[]; y: (v: number) => nu
 
 // --- line: one series over time, crosshair tooltip ------------------------------------
 
-export function LineChart({ points, fmt, height = 220, empty, zero = true }: {
+export function LineChart({ points: all, fmt, axisFmt, height = 220, empty, zero = true }: {
   points: { x: number; y: number }[];
   fmt: (v: number) => string;
+  /** Shorter y-axis labels for narrow charts; defaults to `fmt`. */
+  axisFmt?: (v: number) => string;
   height?: number;
   empty: string;
   /** Start the y axis at 0; false fits it to the data so moves within a short range stay visible. */
   zero?: boolean;
 }) {
   const [ref, width] = useWidth();
+  const M = margins(width);
   const [hover, setHover] = useState<number | null>(null);
+  const points = useMemo(() => thin(all, width), [all, width]); // redrawn on every pointer move
   if (points.length < 2) return <div ref={ref} className="chart-empty muted">{empty}</div>;
 
   const x0 = points[0].x, x1 = points[points.length - 1].x;
@@ -101,7 +133,7 @@ export function LineChart({ points, fmt, height = 220, empty, zero = true }: {
   return (
     <div ref={ref} className="chart">
       <svg width={width} height={height} onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)} role="img" aria-label="Line chart">
-        <YAxis ticks={ticks} y={y} width={width} fmt={fmt} />
+        <YAxis ticks={ticks} y={y} width={width} fmt={width < 480 ? axisFmt ?? fmt : fmt} />
         <g className="axis">
           {xTicks.map((t, i) =>
             i > 0 && axisDate(t, x1 - x0) === axisDate(xTicks[i - 1], x1 - x0) ? null : (
@@ -135,13 +167,16 @@ export interface Series {
   cls: "s1" | "s2";
 }
 
-export function BarChart({ data, series, fmt, height = 240 }: {
+export function BarChart({ data, series, fmt, axisFmt, height = 240 }: {
   data: { label: string; values: number[] }[];
   series: Series[];
   fmt: (v: number) => string;
+  /** Shorter y-axis labels for narrow charts; defaults to `fmt`. */
+  axisFmt?: (v: number) => string;
   height?: number;
 }) {
   const [ref, width] = useWidth();
+  const M = margins(width);
   const [hover, setHover] = useState<number | null>(null);
   const ticks = niceTicks(0, Math.max(1, ...data.flatMap((d) => d.values)));
   const plotW = width - M.left - M.right;
@@ -156,7 +191,7 @@ export function BarChart({ data, series, fmt, height = 240 }: {
     <div ref={ref} className="chart">
       <Legend series={series} />
       <svg width={width} height={height} onPointerLeave={() => setHover(null)} role="img" aria-label="Bar chart">
-        <YAxis ticks={ticks} y={y} width={width} fmt={fmt} />
+        <YAxis ticks={ticks} y={y} width={width} fmt={width < 480 ? axisFmt ?? fmt : fmt} />
         {data.map((d, i) => {
           const gx = M.left + i * band + band * 0.125;
           return (
@@ -196,15 +231,18 @@ export function Legend({ series }: { series: Series[] }) {
 
 // --- scatter: trades as dots over time, with reference lines (avg buy, price now) ------------
 
-export function ScatterChart({ points, refs, fmt, series, height = 240, empty }: {
+export function ScatterChart({ points, refs, fmt, axisFmt, series, height = 240, empty }: {
   points: { x: number; y: number; s: number; label: string }[];
   refs: { y: number; label: string; cls: string }[];
   fmt: (v: number) => string;
+  /** Shorter y-axis labels for narrow charts; defaults to `fmt`. */
+  axisFmt?: (v: number) => string;
   series: Series[];
   height?: number;
   empty: string;
 }) {
   const [ref, width] = useWidth();
+  const M = margins(width);
   const [hover, setHover] = useState<number | null>(null);
   if (points.length === 0) return <div ref={ref} className="chart-empty muted">{empty}</div>;
 
@@ -233,16 +271,16 @@ export function ScatterChart({ points, refs, fmt, series, height = 240, empty }:
     <div ref={ref} className="chart">
       <Legend series={series} />
       <svg width={width} height={height} onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)} role="img" aria-label="Trades chart">
-        <YAxis ticks={ticks} y={y} width={width} fmt={fmt} />
+        <YAxis ticks={ticks} y={y} width={width} fmt={width < 480 ? axisFmt ?? fmt : fmt} />
         <g className="axis">
           {xTicks.map((t, i) => (
             <text key={t} x={x(t)} y={height - 6} textAnchor={i === 0 ? "start" : i === nx - 1 ? "end" : "middle"}>{fullDate(t)}</text>
           ))}
         </g>
-        {refs.map((r) => (
+        {refs.map((r) => ( // the lower line is labelled below itself, so two close labels never overlap
           <g key={r.label} className={`ref ${r.cls}`}>
             <line x1={M.left} x2={width - M.right} y1={y(r.y)} y2={y(r.y)} />
-            <text x={width - M.right - 4} y={y(r.y) - 5} textAnchor="end">{r.label} {fmt(r.y)}</text>
+            <text x={width - M.right - 4} y={y(r.y) + (refs.some((o) => o.y > r.y) ? 14 : -5)} textAnchor="end">{r.label} {fmt(r.y)}</text>
           </g>
         ))}
         {points.map((p, i) => (

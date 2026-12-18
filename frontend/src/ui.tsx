@@ -22,13 +22,13 @@ export function TxBadge({ t }: { t: Transaction }) {
   );
 }
 
-/** Profit/loss text: sign + color, so it never relies on color alone. */
-export function Pnl({ value, pct }: { value: number | null; pct?: number | null }) {
+/** Profit/loss text: sign + color, so it never relies on color alone. `text` replaces the USD amount. */
+export function Pnl({ value, pct, text }: { value: number | null; pct?: number | null; text?: string }) {
   if (value === null) return <span className="muted">—</span>;
   const cls = value > 0 ? "good" : value < 0 ? "bad" : "";
   return (
     <span className={cls}>
-      {fmtUsd(value, true)}
+      {text ?? fmtUsd(value, true)}
       {pct !== undefined && pct !== null && <small className="pnl-pct"> ({fmtPct(pct, true)})</small>}
     </span>
   );

@@ -7,6 +7,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 ## [Unreleased]
 
 ### Added
+- Phone redesign: slim sticky header, tab icons, a headline portfolio value, holdings and activity as card lists grouped by day, foldable filters, coin details as a sheet; data refreshes when you come back to the app
 - Phone layout: tabs in a bottom bar, tables keep only the key columns, tiles in two columns, charts respond to touch; can be added to the home screen as an app
 - CI runs backend (ruff, pytest against PostgreSQL via uv) and frontend (typecheck, Vitest, build) checks on every push to a pull request, Dependabot's included
 - Portfolio dashboard across Binance, OKX and Bybit: holdings, USD value, average buy price and P&L per coin, with deposit/withdrawal/trade history (read-only API keys)

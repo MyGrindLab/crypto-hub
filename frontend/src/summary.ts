@@ -215,3 +215,33 @@ export function fmtLocalTime(ms: number | null, timeZone?: string): string {
     timeZoneName: "short", timeZone,
   });
 }
+
+/** Transactions split into runs of the same local day ("YYYY-MM-DD", "—" when undated), order kept. */
+export function groupByDay(txs: Transaction[], timeZone?: string): { day: string; txs: Transaction[] }[] {
+  const groups: { day: string; txs: Transaction[] }[] = [];
+  for (const t of txs) {
+    const day = fmtDate(t.timestamp, timeZone).slice(0, 10);
+    const last = groups[groups.length - 1];
+    if (last?.day === day) last.txs.push(t);
+    else groups.push({ day, txs: [t] });
+  }
+  return groups;
+}
+
+/** "Today", "Yesterday" or e.g. "Wed, Dec 16, 2026" for a local "YYYY-MM-DD". */
+export function dayLabel(day: string, now = new Date()): string {
+  const ms = parseLocal(day);
+  if (ms === null) return "No date";
+  const back = (n: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - n).getTime();
+  if (ms === back(0)) return "Today";
+  if (ms === back(1)) return "Yesterday";
+  return new Date(ms).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+}
+
+/** "just now", "12 min ago", "3 h ago", "2 d ago". */
+export function fmtAgo(ms: number, now = Date.now()): string {
+  const min = Math.floor((now - ms) / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  return min < 48 * 60 ? `${Math.floor(min / 60)} h ago` : `${Math.floor(min / 1440)} d ago`;
+}
