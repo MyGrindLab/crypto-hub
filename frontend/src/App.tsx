@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Unauthorized, api, session } from "./api";
-import { BarChart, LineChart, type Series } from "./charts";
+import { BarChart, LineChart, type Series, shortUsd } from "./charts";
 import CoinPanel from "./CoinPanel";
 import Login from "./Login";
+import { Ago, HoldingList, Icon, TxList, usePhone } from "./mobile";
 import Settings from "./Settings";
 import { type SortKey, activityStats, exchangeSplit, monthlyFlows, movers, sortHoldings } from "./stats";
 import {
@@ -51,6 +52,7 @@ function Home({ username, onLogout, onExpired }: { username: string; onLogout: (
   const [tab, setTab] = useState<Tab>(tabFromHash);
   const [exchange, setExchange] = useState("all");
   const [coin, setCoin] = useState<string | null>(null);
+  const loadedAt = useRef(0);
 
   const handle = useCallback((e: unknown) => {
     if (e instanceof Unauthorized) onExpired();
@@ -60,6 +62,7 @@ function Home({ username, onLogout, onExpired }: { username: string; onLogout: (
   const load = useCallback(async () => {
     try {
       const d = await api<Dashboard>("/dashboard");
+      loadedAt.current = Date.now();
       setData(d);
       setSyncing(d.syncing);
       setError(null);
@@ -69,6 +72,14 @@ function Home({ username, onLogout, onExpired }: { username: string; onLogout: (
   }, [handle]);
 
   useEffect(() => void load(), [load]);
+  // Back to an app left in the background: refresh what it shows if that is over 5 minutes old.
+  useEffect(() => {
+    const onVisible = () => {
+      if (!document.hidden && Date.now() - loadedAt.current > 5 * 60_000) load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [load]);
   useEffect(() => {
     const onHash = () => setTab(tabFromHash());
     window.addEventListener("hashchange", onHash);
@@ -104,6 +115,10 @@ function Home({ username, onLogout, onExpired }: { username: string; onLogout: (
   );
   const selected = coin ? holdings.find((h) => h.coin === coin) ?? null : null;
   const connected = data?.exchanges.filter((x) => x.state !== "not_configured") ?? [];
+  const lastSync = Math.max(0, ...(data?.exchanges.map((x) => x.last_sync ?? 0) ?? []));
+  const phone = usePhone();
+  // On phones the incomplete-parts details sit on Overview and Settings; elsewhere the exchange switch carries a ⚠.
+  const warnDetails = tab === "overview" || tab === "settings" || connected.length < 2;
   const go = (t: Tab) => { window.location.hash = t; setTab(t); };
 
   return (
@@ -112,14 +127,15 @@ function Home({ username, onLogout, onExpired }: { username: string; onLogout: (
         <h1>Crypto Hub</h1>
         <nav className="tabs">
           {TABS.map((t) => (
-            <a key={t} href={`#${t}`} className={t === tab ? "active" : ""} onClick={() => setTab(t)}>{t}</a>
+            <a key={t} href={`#${t}`} className={t === tab ? "active" : ""} onClick={() => { setTab(t); if (phone) window.scrollTo(0, 0); }}
+              aria-current={t === tab ? "page" : undefined}>{phone && <Icon name={t} />}{t}</a>
           ))}
         </nav>
         <div className="header-right">
-          <span className="muted sync-status">{syncing ? <><span className="spinner" /> Syncing…</> : data?.exchanges.some((x) => x.last_sync) ? `Synced ${fmtLocalTime(Math.max(...data.exchanges.map((x) => x.last_sync ?? 0)))}` : ""}</span>
-          <button onClick={startSync} disabled={syncing || connected.length === 0}>Sync now</button>
-          <span className="user opt">{username}</span>
-          <button className="link" onClick={onLogout}>Sign out</button>
+          <span className="muted sync-status">{syncing ? <><span className="spinner" /> Syncing…</> : lastSync ? <>Synced {phone ? <Ago ms={lastSync} /> : fmtLocalTime(lastSync)}</> : ""}</span>
+          <button className="sync-btn" onClick={startSync} disabled={syncing || connected.length === 0} aria-label="Sync now">{phone ? <Icon name="sync" /> : "Sync now"}</button>
+          {!phone && <span className="user">{username}</span>}
+          {!phone && <button className="link" onClick={onLogout}>Sign out</button>}
         </div>
       </header>
 
@@ -128,7 +144,7 @@ function Home({ username, onLogout, onExpired }: { username: string; onLogout: (
       {data && (
         <section className="exchanges">
           {data.exchanges.map((x) => (
-            <div key={x.name} className={`chip ${x.state}`}>
+            <div key={x.name} className={`chip ${x.state} ${x.error || (x.warnings.length > 0 && warnDetails) ? "" : "quiet"}`}>
               <strong>{x.name}</strong>{" "}
               {{ ok: "✓ synced", error: "✕ error", pending: "… first sync", not_configured: "— no key" }[x.state]}
               {x.error && <div className="chip-detail bad">{x.error}</div>}
@@ -140,7 +156,7 @@ function Home({ username, onLogout, onExpired }: { username: string; onLogout: (
               )}
             </div>
           ))}
-          {tab !== "settings" && connected.length > 1 && (
+          {!phone && tab !== "settings" && connected.length > 1 && (
             <label className="exchange-filter">
               Exchange
               <select value={exchange} onChange={(e) => setExchange(e.target.value)}>
@@ -150,6 +166,16 @@ function Home({ username, onLogout, onExpired }: { username: string; onLogout: (
             </label>
           )}
         </section>
+      )}
+      {phone && tab !== "settings" && connected.length > 1 && (
+        <div className="seg x-seg" role="group" aria-label="Exchange">
+          <button aria-pressed={exchange === "all"} onClick={() => setExchange("all")}>All</button>
+          {connected.map((x) => (
+            <button key={x.name} className="upper" aria-pressed={exchange === x.name} onClick={() => setExchange(x.name)}>
+              {x.name}{x.warnings.length > 0 && <span className="warn" role="img" aria-label="incomplete"> ⚠</span>}
+            </button>
+          ))}
+        </div>
       )}
 
       {data && connected.length === 0 && tab !== "settings" && (
@@ -167,6 +193,12 @@ function Home({ username, onLogout, onExpired }: { username: string; onLogout: (
       {data && connected.length > 0 && tab === "activity" && <Activity txs={txs} coins={holdings.map((h) => h.coin)} />}
       {data && connected.length > 0 && tab === "statistics" && <Statistics txs={txs} />}
       {data && tab === "settings" && <Settings statuses={data.exchanges} onChanged={() => { setSyncing(true); load(); }} onAccountDeleted={onExpired} />}
+      {phone && tab === "settings" && (
+        <div className="card account">
+          <span><span className="muted">Signed in as</span> <strong>{username}</strong></span>
+          <button onClick={onLogout}>Sign out</button>
+        </div>
+      )}
       {!data && !error && <p className="muted">Loading…</p>}
 
       {selected && data && <CoinPanel holding={selected} data={data} onClose={() => setCoin(null)} />}
@@ -199,7 +231,7 @@ function Overview({ data, holdings, totals, exchange, onCoin }: {
 
   return (
     <>
-      <section className="tiles">
+      <section className="tiles hero">
         <Tile label="Portfolio value" sub={`${top.length} coins`}>{fmtUsd(totals.value)}</Tile>
         <Tile label="Spent on buys">{fmtUsd(totals.invested)}</Tile>
         <Tile label="Unrealized P&L" sub={pnlPct !== null ? `${fmtPct(pnlPct, true)} on cost` : undefined}><Pnl value={totals.unrealized} /></Tile>
@@ -219,6 +251,7 @@ function Overview({ data, holdings, totals, exchange, onCoin }: {
           <LineChart
             points={points}
             zero={false}
+            axisFmt={shortUsd}
             fmt={(v) => fmtUsd(v).replace(/\.\d+$/, "")}
             empty={data.snapshots.length < 2
               ? "Fills in as syncs run: one point per sync (they run automatically in the background)."
@@ -294,24 +327,25 @@ function MoverList({ items, onCoin, empty }: { items: Holding[]; onCoin: (c: str
 
 // --- holdings -----------------------------------------------------------------------
 
-/** `opt` columns are hidden on phones; their values move under the coin / avg cost there. */
-const COLUMNS: { key: SortKey | null; label: string; title?: string; opt?: boolean }[] = [
+/** Table columns; on phones `HoldingList` is shown instead, with the sortable ones in a select. */
+const COLUMNS: { key: SortKey | null; label: string; title?: string }[] = [
   { key: "coin", label: "Coin" },
-  { key: "balance", label: "Balance", opt: true },
-  { key: null, label: "In Earn", title: "Part of the balance held in Earn / staking", opt: true },
-  { key: "price", label: "Price", opt: true },
+  { key: "balance", label: "Balance" },
+  { key: null, label: "In Earn", title: "Part of the balance held in Earn / staking" },
+  { key: "price", label: "Price" },
   { key: "value", label: "Value" },
-  { key: null, label: "Share", opt: true },
+  { key: null, label: "Share" },
   { key: "avgBuy", label: "Avg cost", title: "Average cost of the coins you hold now (USD): buys and outside deposits, in time order" },
   { key: "unrealizedPct", label: "Unrealized P&L", title: "(price − avg cost) × balance" },
-  { key: null, label: "Bought", opt: true },
-  { key: "trades", label: "Trades", opt: true },
+  { key: null, label: "Bought" },
+  { key: "trades", label: "Trades" },
 ];
 
 function Holdings({ holdings, onCoin }: { holdings: Holding[]; onCoin: (coin: string) => void }) {
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "value", dir: "desc" });
   const [q, setQ] = useState("");
   const [showDust, setShowDust] = useState(false);
+  const phone = usePhone();
 
   const rows = sortHoldings(
     holdings.filter((h) => (showDust || !isDust(h)) && h.coin.toLowerCase().includes(q.trim().toLowerCase())),
@@ -323,18 +357,28 @@ function Holdings({ holdings, onCoin }: { holdings: Holding[]; onCoin: (coin: st
   return (
     <>
       <section className="filters">
-        <label>Search<input placeholder="Coin…" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <label>Search<input type="search" placeholder="Coin…" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        {phone && (
+          <label>Sort
+            <span className="row">
+              <select value={sort.key} onChange={(e) => toggle(e.target.value as SortKey)}>
+                {COLUMNS.map((c) => c.key && <option key={c.key} value={c.key}>{c.label}</option>)}
+              </select>
+              <button onClick={() => toggle(sort.key)} aria-label={sort.dir === "asc" ? "Ascending: switch to descending" : "Descending: switch to ascending"}>{sort.dir === "asc" ? "↑" : "↓"}</button>
+            </span>
+          </label>
+        )}
         <label className="check">
           <input type="checkbox" checked={showDust} onChange={(e) => setShowDust(e.target.checked)} />
           Show dust (&lt; $1, never traded)
         </label>
       </section>
-      <div className="table-wrap">
+      {phone ? <HoldingList rows={rows} onCoin={onCoin} /> : <div className="table-wrap">
         <table>
           <thead>
             <tr>
               {COLUMNS.map((c) => (
-                <th key={c.label} title={c.title} className={`${c.key ? "sortable" : ""} ${c.opt ? "opt" : ""}`} onClick={() => c.key && toggle(c.key)}
+                <th key={c.label} title={c.title} className={c.key ? "sortable" : ""} onClick={() => c.key && toggle(c.key)}
                   aria-sort={sort.key === c.key ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}>
                   {c.label}{sort.key === c.key && (sort.dir === "asc" ? " ▲" : " ▼")}
                 </th>
@@ -344,27 +388,27 @@ function Holdings({ holdings, onCoin }: { holdings: Holding[]; onCoin: (coin: st
           <tbody>
             {rows.map((h) => (
               <tr key={h.coin} className="clickable" onClick={() => onCoin(h.coin)} title="Details">
-                <td><strong>{h.coin}</strong><div className="m-only muted small">{fmtAmount(h.balance)}</div></td>
-                <td className="opt">{fmtAmount(h.balance)}</td>
-                <td className="opt">{h.earn ? fmtAmount(h.earn) : <span className="muted">—</span>}</td>
-                <td className="opt">{fmtUsd(h.price)}</td>
+                <td><strong>{h.coin}</strong></td>
+                <td>{fmtAmount(h.balance)}</td>
+                <td>{h.earn ? fmtAmount(h.earn) : <span className="muted">—</span>}</td>
+                <td>{fmtUsd(h.price)}</td>
                 <td>{fmtUsd(h.value)}</td>
-                <td className="share opt">
+                <td className="share">
                   <span className="bar" style={{ width: `${(h.share ?? 0) * 100}%` }} />
                   {fmtPct(h.share)}
                 </td>
-                <td>{h.isCash ? "" : fmtUsd(h.avgBuy)}{!h.isCash && <div className="m-only muted small">now {fmtUsd(h.price)}</div>}</td>
+                <td>{h.isCash ? "" : fmtUsd(h.avgBuy)}</td>
                 <td>{h.isCash ? "" : <Pnl value={h.unrealized} pct={h.unrealizedPct} />}</td>
-                <td className="opt">{h.bought ? fmtAmount(h.bought) : "—"}</td>
-                <td className="opt">{h.trades || "—"}</td>
+                <td>{h.bought ? fmtAmount(h.bought) : "—"}</td>
+                <td>{h.trades || "—"}</td>
               </tr>
             ))}
             {rows.length === 0 && <tr><td colSpan={COLUMNS.length} className="muted">No holdings</td></tr>}
           </tbody>
         </table>
-      </div>
+      </div>}
       <p className="note muted">
-        Click a coin for its trades chart and history. Avg cost is what the coins you hold cost, in time order: sales
+        {phone ? "Tap" : "Click"} a coin for its trades chart and history. Avg cost is what the coins you hold cost, in time order: sales
         remove coins at the average cost of the time. Unrealized P&amp;L is today's price against it. Trades quoted
         in BTC/ETH/EUR, fees in other coins and deposits from outside are valued at that day's USD price; moves between
         your exchanges keep their cost. Balances include Earn (flexible, locked, on-chain).
@@ -379,61 +423,70 @@ function Activity({ txs, coins }: { txs: Dashboard["transactions"]; coins: strin
   const [f, setF] = useState<Filters>({ exchange: "all", coin: "all", type: "all", q: "" });
   const [range, setRange] = useState<Range>(ALL_TIME);
   const [page, setPage] = useState(0);
+  const phone = usePhone();
+  const [open, setOpen] = useState(false); // phones: the filters start folded
+  const active = [f.coin !== "all", f.type !== "all", range.preset !== "all"].filter(Boolean).length;
+  const turn = (to: number) => { setPage(to); if (phone) window.scrollTo(0, 0); };
   const rows = useMemo(() => filterTransactions(txs, { ...f, bounds: rangeBounds(range) }), [txs, f, range]);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
   const set = (patch: Partial<Filters>) => { setF((x) => ({ ...x, ...patch })); setPage(0); };
 
   return (
     <>
-      <section className="filters">
-        <label>Coin
+      <section className={`filters tx-filters ${open ? "open" : ""}`}>
+        {phone && (
+          <button className="filter-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <Icon name="filter" /> Filters{active > 0 && <span className="count-dot">{active}</span>}
+          </button>
+        )}
+        <label className="fold">Coin
           <select value={f.coin} onChange={(e) => set({ coin: e.target.value })}>
             <option value="all">All</option>
             {[...new Set([...coins, ...txs.map((t) => t.coin)])].sort().map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </label>
-        <label>Type
+        <label className="fold">Type
           <select value={f.type} onChange={(e) => set({ type: e.target.value })}>
             <option value="all">All</option>
             {(Object.keys(TYPE_LABEL) as Kind[]).map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
           </select>
         </label>
-        <RangeFilter value={range} onChange={(r) => { setRange(r); setPage(0); }} />
-        <label>Search<input placeholder="Network, tx id, status…" value={f.q} onChange={(e) => set({ q: e.target.value })} /></label>
+        <div className="fold"><RangeFilter value={range} onChange={(r) => { setRange(r); setPage(0); }} /></div>
+        <label className="tx-search">Search<input type="search" placeholder="Network, tx id, status…" value={f.q} onChange={(e) => set({ q: e.target.value })} /></label>
         <span className="muted count">{rows.length} operations</span>
       </section>
-      <div className="table-wrap">
+      {phone ? <TxList txs={rows.slice(page * PAGE, (page + 1) * PAGE)} /> : <div className="table-wrap">
         <table className="ops">
           <thead>
             <tr>
-              <th title={`Your time zone: ${LOCAL_TZ}`}>Date</th><th className="opt">Exchange</th><th>Type</th><th>Coin</th><th>Amount</th>
-              <th className="opt">Price</th><th className="opt">Total</th><th>Total USD</th><th className="opt">Fee</th><th className="opt">Status</th>
+              <th title={`Your time zone: ${LOCAL_TZ}`}>Date</th><th>Exchange</th><th>Type</th><th>Coin</th><th>Amount</th>
+              <th>Price</th><th>Total</th><th>Total USD</th><th>Fee</th><th>Status</th>
             </tr>
           </thead>
           <tbody>
             {rows.slice(page * PAGE, (page + 1) * PAGE).map((t) => (
               <tr key={t.id}>
-                <td>{fmtDate(t.timestamp)}<div className="m-only muted small upper">{t.exchange}</div></td>
-                <td className="upper opt">{t.exchange}</td>
+                <td>{fmtDate(t.timestamp)}</td>
+                <td className="upper">{t.exchange}</td>
                 <td><TxBadge t={t} /></td>
                 <td>{t.coin}</td>
                 <td>{fmtAmount(t.amount)}</td>
-                <td className="opt">{t.price !== null ? `${fmtAmount(t.price)} ${t.quote}` : "—"}</td>
-                <td className="opt">{t.cost !== null ? `${fmtAmount(t.cost)} ${t.quote}` : "—"}</td>
+                <td>{t.price !== null ? `${fmtAmount(t.price)} ${t.quote}` : "—"}</td>
+                <td>{t.cost !== null ? `${fmtAmount(t.cost)} ${t.quote}` : "—"}</td>
                 <td>{t.cost_usd !== null ? fmtUsd(t.cost_usd) : "—"}</td>
-                <td className="opt">{t.fee ? `${fmtAmount(t.fee)} ${t.fee_coin ?? ""}` : "—"}</td>
-                <td className="opt" title={t.txid ?? ""}>{t.status ?? "—"}{t.network ? ` · ${t.network}` : ""}</td>
+                <td>{t.fee ? `${fmtAmount(t.fee)} ${t.fee_coin ?? ""}` : "—"}</td>
+                <td title={t.txid ?? ""}>{t.status ?? "—"}{t.network ? ` · ${t.network}` : ""}</td>
               </tr>
             ))}
             {rows.length === 0 && <tr><td colSpan={10} className="muted">No operations</td></tr>}
           </tbody>
         </table>
-      </div>
+      </div>}
       {pages > 1 && (
         <div className="pager">
-          <button disabled={page === 0} onClick={() => setPage(page - 1)}>← Newer</button>
+          <button disabled={page === 0} onClick={() => turn(page - 1)}>← Newer</button>
           <span className="muted">Page {page + 1} of {pages}</span>
-          <button disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>Older →</button>
+          <button disabled={page >= pages - 1} onClick={() => turn(page + 1)}>Older →</button>
         </div>
       )}
     </>
@@ -474,7 +527,7 @@ function Statistics({ txs }: { txs: Dashboard["transactions"] }) {
 
       <div className="card">
         <h2>Monthly buys (USD)</h2>
-        <BarChart data={flows.map((f) => ({ label: label(f.month), values: [f.bought] }))} series={TRADE_SERIES} fmt={usd0} />
+        <BarChart data={flows.map((f) => ({ label: label(f.month), values: [f.bought] }))} series={TRADE_SERIES} fmt={usd0} axisFmt={shortUsd} />
       </div>
       <div className="card">
         <h2>Monthly deposits and withdrawals (count, moves between your exchanges excluded)</h2>

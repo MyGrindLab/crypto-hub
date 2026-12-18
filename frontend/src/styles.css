@@ -211,57 +211,133 @@ main.login label, .key-form { display: flex; flex-direction: column; gap: 4px; c
 .danger-zone { margin-top: 24px; max-width: 520px; }
 .danger-zone h2 { margin-top: 0; }
 
-/* --- phones ------------------------------------------------------------------ */
-.m-only { display: none; }
+/* --- phones (the breakpoint is also in mobile.tsx) ------------------------------- */
 .chart svg { touch-action: pan-y; } /* a finger on a chart shows the tooltip and still scrolls the page */
 @media (max-width: 640px) {
-  :root { font-size: 13px; }
-  main { padding: 12px 12px calc(72px + env(safe-area-inset-bottom)); }
-  main > header { gap: 8px; margin-bottom: 10px; }
-  header h1 { font-size: 18px; }
-  .header-right { gap: 8px; }
-  .sync-status { font-size: 11px; max-width: 130px; }
-  .opt { display: none; }
-  .m-only { display: block; }
-  h2 { margin-top: 20px; }
+  :root { font-size: 14px; --radius: 16px; --tabbar: calc(60px + env(safe-area-inset-bottom)); }
+  body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+  main { padding: 0 16px calc(var(--tabbar) + 20px); }
+  button, .tabs a, summary { touch-action: manipulation; }
+  button:not(:disabled):active { opacity: 0.65; }
+  .small, .note { font-size: 12px; }
 
-  /* tabs become an app-style bar fixed to the bottom of the screen */
-  .tabs {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; gap: 0;
-    background: var(--surface); border-top: 1px solid var(--border);
-    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+  /* header: one slim row that stays on top */
+  main > header {
+    position: sticky; top: 0; z-index: 4; flex-wrap: nowrap; gap: 8px; margin: 0 -16px 12px;
+    padding: calc(8px + env(safe-area-inset-top)) 16px 8px; background: var(--bg);
   }
-  .tabs a { flex: 1; text-align: center; padding: 10px 0; font-size: 12px; border: none; border-radius: 6px; }
-  .tabs a.active { border: none; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); font-weight: 600; }
+  header h1 { font-size: 20px; letter-spacing: -0.02em; white-space: nowrap; }
+  .header-right { gap: 10px; min-width: 0; }
+  .sync-status { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sync-btn { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; color: var(--accent); flex: none; }
 
-  .exchanges, .filters, .tiles { gap: 8px; margin-bottom: 12px; }
-  .chip { padding: 6px 10px; font-size: 12px; }
-  .exchange-filter { margin-left: 0; width: 100%; }
-  .exchange-filter select { flex: 1; }
-  .filters label:not(.check) { flex: 1 1 140px; }
-  .filters .count { margin-left: 0; }
+  /* tabs: a bar fixed to the bottom of the screen */
+  .tabs {
+    position: fixed; inset: auto 0 0; z-index: 5; gap: 0; height: var(--tabbar);
+    background: var(--surface); border-top: 1px solid var(--border);
+    padding: 0 4px env(safe-area-inset-bottom);
+  }
+  .tabs a, .tabs a.active {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    padding: 0; font-size: 11px; font-weight: 500; border: none; background: none;
+  }
+  .tabs a.active { color: var(--accent); font-weight: 600; }
 
-  .tiles { display: grid; grid-template-columns: 1fr 1fr; }
-  .tile { min-width: 0; padding: 10px 12px; }
-  .tile-value { font-size: 20px; overflow-wrap: anywhere; }
-  .tiles.small .tile { min-width: 0; }
-  .tiles.small .tile-value { font-size: 16px; }
-
-  .card { padding: 12px; }
-  th, td { padding: 8px 6px; }
-  th:first-child, td:first-child { padding-left: 10px; }
-  th:last-child, td:last-child { padding-right: 10px; }
-
-  .panel { padding: 12px 12px calc(16px + env(safe-area-inset-bottom)); border-left: none; }
-  .panel header button { padding: 8px 14px; }
-
-  /* 16px inputs: iOS zooms the page into anything smaller */
-  .table-wrap th { white-space: normal; }
-  .table-wrap .pnl-pct { display: block; }
-  .ops td:first-child { white-space: normal; min-width: 80px; }
-  input, select { font-size: 16px; }
-  button, select, input { min-height: 36px; }
-  button.link { min-height: 0; }
-  main.login form { width: 100%; max-width: 340px; }
+  /* surfaces */
+  .card, .tile, .chip, .info-box { border-radius: var(--radius); }
+  .card { padding: 16px; margin-bottom: 12px; }
+  .card h2 { font-size: 16px; }
+  .grid-2, .grid-3, .key-list { gap: 0; }
   .key-list { grid-template-columns: 1fr; }
+
+  /* healthy exchanges need no space here: only problems (and the first sync) show a chip */
+  .exchanges { flex-direction: column; align-items: stretch; gap: 8px; margin: 0; }
+  .chip { margin-bottom: 12px; font-size: 13px; }
+  .chip.quiet:not(.pending) { display: none; }
+  .chip-detail { max-width: none; }
+
+  /* segmented controls share the full width */
+  .range, .range .field { width: 100%; }
+  .range .field > span { display: none; }
+  .seg { display: flex; width: 100%; padding: 3px; border: none; border-radius: 12px; background: color-mix(in srgb, var(--border) 60%, var(--bg)); }
+  .seg button, .card-head .seg button { flex: 1 1 auto; min-height: 36px; padding: 0 4px; border: none; border-radius: 9px; background: none; color: var(--muted); font-size: 13px; }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
+  .x-seg { margin-bottom: 12px; }
+  .range label { flex: 1 1 100%; }
+
+  /* tiles: the first one on the overview is the headline number */
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  .tile, .tiles.small .tile { min-width: 0; padding: 12px 14px; }
+  .tile-value, .tiles.small .tile-value { font-size: 18px; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .tiles:not(.small, .hero) .tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .hero .tile:first-child { grid-column: 1 / -1; padding: 4px 2px; background: none; border: none; }
+  .hero .tile:first-child .tile-value { font-size: 38px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; }
+
+  /* forms: 16px text, or iOS zooms the page in on focus */
+  input, select { font-size: 16px; width: 100%; min-width: 0; }
+  input[type="checkbox"] { width: 20px; min-height: 20px; accent-color: var(--accent); }
+  button, select, input { min-height: 44px; border-radius: 12px; }
+  button.link { min-height: 44px; }
+  .info-btn { width: 32px; height: 32px; min-height: 0; border-radius: 50%; }
+  .key-head { align-items: center; }
+  .filters { gap: 10px; margin-bottom: 12px; }
+  .filters label:not(.check) { flex: 1 1 130px; min-width: 0; }
+  .filters label.check { min-height: 32px; padding: 0; }
+  .tx-filters .fold { display: none; }
+  .tx-filters.open .fold { display: flex; order: 1; }
+  .tx-filters.open div.fold { flex: 1 1 100%; }
+  .tx-filters .filter-btn { display: flex; align-items: center; gap: 6px; }
+  .tx-filters .tx-search { order: -1; font-size: 0; gap: 0; } /* the placeholder says it; the label stays for screen readers */
+  .filters .count { order: 2; width: 100%; margin: 0; padding: 0; font-size: 12px; }
+  .count-dot { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 12px; line-height: 18px; }
+  .account { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .pager { justify-content: space-between; }
+
+  /* card rows in place of tables */
+  .m-list { list-style: none; margin: 0 0 12px; padding: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .m-list li + li { border-top: 1px solid var(--border); }
+  .m-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; text-align: left; }
+  button.m-row { border: none; border-radius: 0; background: none; }
+  .m-main, .m-end { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .m-main { flex: 1; }
+  .m-end { text-align: right; align-items: flex-end; }
+  .m-row strong { font-size: 15px; font-weight: 600; }
+  .m-day { content-visibility: auto; contain-intrinsic-size: auto 160px; } /* skip rendering days that are off screen */
+  .m-day h3 { margin: 4px 2px 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .coin-icon {
+    flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%;
+    font-size: 11px; font-weight: 700; letter-spacing: -0.02em;
+    color: hsl(var(--hue) 55% 34%); background: hsl(var(--hue) 65% 50% / 0.16);
+  }
+
+  table.compact td { padding: 10px 0; }
+  table.compact .pnl-pct { display: block; }
+  .exchanges + section > h2:first-child { margin-top: 8px; }
+  .hbars { gap: 12px; }
+
+  /* coin details: a full-height sheet */
+  .overlay { align-items: flex-end; }
+  .panel {
+    height: calc(100dvh - env(safe-area-inset-top) - 12px); border: none; border-radius: 20px 20px 0 0;
+    padding: 0 16px calc(20px + env(safe-area-inset-bottom)); overscroll-behavior: contain;
+  }
+  .panel header { position: sticky; top: 0; z-index: 3; align-items: center; margin: 0 -16px 8px; padding: 12px 16px 8px; background: var(--bg); }
+  .panel header button { width: 44px; padding: 0; border-radius: 50%; }
+  .panel h3 { font-size: 15px; }
+  .panel .m-day h3 { font-size: 13px; margin-top: 4px; }
+  .panel table { border-radius: var(--radius); border-collapse: separate; border-spacing: 0; overflow: hidden; }
+  .split { gap: 0; }
+
+  main.login { min-height: 100dvh; padding: 24px 16px; }
+  main.login form { width: 100%; max-width: 380px; padding: 24px 20px; }
+}
+@media (max-width: 640px) and (prefers-color-scheme: dark) {
+  .coin-icon { color: hsl(var(--hue) 70% 76%); background: hsl(var(--hue) 60% 55% / 0.22); }
+  .seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--text) 16%, var(--surface)); }
+}
+@media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
+  .overlay { animation: fade 0.18s ease-out; }
+  .panel { animation: sheet 0.26s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes sheet { from { transform: translateY(40%); } }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ALL_TIME, filterTransactions, fmtAmount, fmtDate, fmtLocalTime, fmtPct, fmtUsd, inBounds, isDust, mergeByCoin, parseLocal, portfolio,
+  ALL_TIME, dayLabel, filterTransactions, fmtAgo, fmtAmount, fmtDate, fmtLocalTime, fmtPct, fmtUsd, groupByDay, inBounds, isDust, mergeByCoin, parseLocal, portfolio,
   rangeBounds, rangeError, seriesChange,
 } from "./summary";
 import type { SummaryRow, Transaction } from "./types";
@@ -168,4 +168,25 @@ it("shows table dates in the viewer's time zone", () => {
   expect(fmtDate(t, "UTC")).toBe("2026-12-03 23:05");
   expect(fmtDate(t, "Asia/Tokyo")).toBe("2026-12-04 08:05");
   expect(fmtDate(null)).toBe("—");
+});
+
+it("groups operations by the viewer's day, keeping order", () => {
+  const at = (id: string, timestamp: number | null) => ({ id, timestamp }) as Transaction;
+  const txs = [at("a", Date.UTC(2026, 11, 3, 23, 5)), at("b", Date.UTC(2026, 11, 3, 12)), at("c", null)];
+  const ids = (tz: string) => groupByDay(txs, tz).map((g) => [g.day, g.txs.map((t) => t.id).join("")]);
+  expect(ids("UTC")).toEqual([["2026-12-03", "ab"], ["—", "c"]]);
+  expect(ids("Asia/Tokyo")).toEqual([["2026-12-04", "a"], ["2026-12-03", "b"], ["—", "c"]]);
+});
+
+it("names recent days and spells out older ones", () => {
+  const now = new Date(2026, 11, 1, 9);
+  expect(dayLabel("2026-12-01", now)).toBe("Today");
+  expect(dayLabel("2026-11-30", now)).toBe("Yesterday");
+  expect(dayLabel("2026-11-29", now)).toBe("Sun, Nov 29, 2026");
+  expect(dayLabel("—", now)).toBe("No date");
+});
+
+it("says how long ago a sync was", () => {
+  const MIN = 60_000, now = 1e12;
+  expect([0, 12, 60, 47 * 60, 72 * 60].map((m) => fmtAgo(now - m * MIN, now))).toEqual(["just now", "12 min ago", "1 h ago", "47 h ago", "3 d ago"]);
 });
